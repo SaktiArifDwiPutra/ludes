@@ -1,0 +1,21 @@
+# Implementation Roadmap
+
+Tracks progress against [PROJECT_BRIEF_EN.md](../PROJECT_BRIEF_EN.md).
+
+- [x] **M0 — Project audit and foundation** (Completed: Gradle 9.3.1, AGP 9.1.0, Compose + Material 3, Hilt, 5-tab + Settings navigation, IDR & Indonesian date formatting, core unit tests, lint, docs)
+- [ ] **M1 — Room database and core domain**
+- [ ] **M2 — Manual transaction management**
+- [ ] **M3 — Notification detection foundation**
+- [ ] **M4 — Source parsers and categorization**
+- [ ] **M5 — Dashboard and analytics**
+- [ ] **M6 — Financial Planner and Living Budget**
+- [ ] **M7 — Scenario simulation and reconciliation**
+- [ ] **M8 — Backup and restore**
+- [ ] **M9 — Polish and reliability**
+
+## Open Decisions Deferred Until Relevant Milestones
+
+- Final product name and `applicationId` (using `Personal Finance` / `com.personalfinance.placeholder`).
+- Specific supported notification formats (will only be marked supported in M3/M4 once real notification fixtures are verified).
+- Final app icon and visual refinements (M9).
+
