@@ -1,12 +1,136 @@
 package com.personalfinance.placeholder.data.local
 
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Registry of explicit, non-destructive Room schema migrations.
  * Destructive fallback migrations are strictly prohibited for user financial data.
  */
 object DatabaseMigrations {
-    val ALL_MIGRATIONS: Array<Migration> = emptyArray()
-}
 
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `notification_sources` (
+                    `packageName` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `institutionName` TEXT NOT NULL,
+                    `isEnabled` INTEGER NOT NULL,
+                    `isFormatVerified` INTEGER NOT NULL,
+                    `defaultAccountId` TEXT,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`packageName`),
+                    FOREIGN KEY(`defaultAccountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_sources_isEnabled` ON `notification_sources` (`isEnabled`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_sources_defaultAccountId` ON `notification_sources` (`defaultAccountId`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `account_ownership_identifiers` (
+                    `id` TEXT NOT NULL,
+                    `accountId` TEXT NOT NULL,
+                    `institutionName` TEXT NOT NULL,
+                    `packageName` TEXT,
+                    `ownerName` TEXT,
+                    `accountIdentifier` TEXT,
+                    `maskedIdentifier` TEXT,
+                    `alias` TEXT,
+                    `isVerified` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_ownership_identifiers_accountId` ON `account_ownership_identifiers` (`accountId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_ownership_identifiers_institutionName` ON `account_ownership_identifiers` (`institutionName`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_ownership_identifiers_packageName` ON `account_ownership_identifiers` (`packageName`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `notification_review_candidates` (
+                    `id` TEXT NOT NULL,
+                    `sourcePackage` TEXT NOT NULL,
+                    `sourceAppLabel` TEXT NOT NULL,
+                    `classification` TEXT NOT NULL,
+                    `proposedType` TEXT,
+                    `amount` INTEGER,
+                    `currency` TEXT NOT NULL,
+                    `merchant` TEXT,
+                    `description` TEXT NOT NULL,
+                    `senderLabel` TEXT,
+                    `recipientName` TEXT,
+                    `destinationInstitution` TEXT,
+                    `destinationIdentifier` TEXT,
+                    `referenceNumber` TEXT,
+                    `suggestedSourceAccountId` TEXT,
+                    `suggestedDestinationAccountId` TEXT,
+                    `ownershipConfidence` TEXT NOT NULL,
+                    `ownershipReason` TEXT,
+                    `notificationPostedAt` INTEGER NOT NULL,
+                    `extractedOccurredAt` INTEGER,
+                    `dedupFingerprint` TEXT NOT NULL,
+                    `androidNotificationKey` TEXT,
+                    `status` TEXT NOT NULL,
+                    `linkedTransactionId` TEXT,
+                    `linkedTransferGroupId` TEXT,
+                    `reviewReason` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_review_candidates_status` ON `notification_review_candidates` (`status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_review_candidates_sourcePackage` ON `notification_review_candidates` (`sourcePackage`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_review_candidates_dedupFingerprint` ON `notification_review_candidates` (`dedupFingerprint`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_review_candidates_notificationPostedAt` ON `notification_review_candidates` (`notificationPostedAt`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `notification_dedup_records` (
+                    `fingerprint` TEXT NOT NULL,
+                    `sourcePackage` TEXT NOT NULL,
+                    `androidNotificationKey` TEXT,
+                    `referenceNumber` TEXT,
+                    `amount` INTEGER,
+                    `transactionOccurredAt` INTEGER NOT NULL,
+                    `transferPairKey` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`fingerprint`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_dedup_records_androidNotificationKey` ON `notification_dedup_records` (`androidNotificationKey`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_dedup_records_sourcePackage_referenceNumber` ON `notification_dedup_records` (`sourcePackage`, `referenceNumber`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_dedup_records_transferPairKey` ON `notification_dedup_records` (`transferPairKey`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_dedup_records_transactionOccurredAt` ON `notification_dedup_records` (`transactionOccurredAt`)")
+
+            DefaultNotificationSourceSeeder.defaultSources().forEach { src ->
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `notification_sources`
+                    (`packageName`, `displayName`, `institutionName`, `isEnabled`, `isFormatVerified`, `defaultAccountId`, `updatedAt`)
+                    VALUES (?, ?, ?, ?, ?, NULL, ?)
+                    """.trimIndent(),
+                    arrayOf<Any>(
+                        src.packageName,
+                        src.displayName,
+                        src.institutionName,
+                        if (src.isEnabled) 1 else 0,
+                        if (src.isFormatVerified) 1 else 0,
+                        src.updatedAt
+                    )
+                )
+            }
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+}

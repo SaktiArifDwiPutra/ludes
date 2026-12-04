@@ -4,12 +4,20 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.personalfinance.placeholder.data.local.dao.AccountDao
+import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
 import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
 import com.personalfinance.placeholder.data.local.dao.CategoryDao
+import com.personalfinance.placeholder.data.local.dao.NotificationCandidateDao
+import com.personalfinance.placeholder.data.local.dao.NotificationDedupDao
+import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.local.entity.AccountEntity
+import com.personalfinance.placeholder.data.local.entity.AccountOwnershipEntity
 import com.personalfinance.placeholder.data.local.entity.BalanceAdjustmentEntity
 import com.personalfinance.placeholder.data.local.entity.CategoryEntity
+import com.personalfinance.placeholder.data.local.entity.NotificationCandidateEntity
+import com.personalfinance.placeholder.data.local.entity.NotificationDedupEntity
+import com.personalfinance.placeholder.data.local.entity.NotificationSourceEntity
 import com.personalfinance.placeholder.data.local.entity.TransactionEntity
 
 @Database(
@@ -17,7 +25,11 @@ import com.personalfinance.placeholder.data.local.entity.TransactionEntity
         AccountEntity::class,
         CategoryEntity::class,
         TransactionEntity::class,
-        BalanceAdjustmentEntity::class
+        BalanceAdjustmentEntity::class,
+        NotificationSourceEntity::class,
+        AccountOwnershipEntity::class,
+        NotificationCandidateEntity::class,
+        NotificationDedupEntity::class
     ],
     version = AppDatabase.DATABASE_VERSION,
     exportSchema = true
@@ -29,10 +41,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun transactionDao(): TransactionDao
     abstract fun balanceAdjustmentDao(): BalanceAdjustmentDao
+    abstract fun notificationSourceDao(): NotificationSourceDao
+    abstract fun accountOwnershipDao(): AccountOwnershipDao
+    abstract fun notificationCandidateDao(): NotificationCandidateDao
+    abstract fun notificationDedupDao(): NotificationDedupDao
 
     companion object {
         const val DATABASE_NAME = "personal_finance.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
     }
 }
-

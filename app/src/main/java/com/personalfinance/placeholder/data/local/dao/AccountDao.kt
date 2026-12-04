@@ -51,6 +51,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AccountEntity?
 
+    @Query("SELECT id FROM accounts WHERE isArchived = 0")
+    suspend fun getAllActiveAccountIds(): List<String>
+
     @Query(
         """
         SELECT
