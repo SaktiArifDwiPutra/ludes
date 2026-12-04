@@ -9,8 +9,8 @@ import com.personalfinance.placeholder.notification.parser.ParsedNotificationRes
 import javax.inject.Inject
 
 /**
- * Shared modular base for e-wallet parsers (GoPay, DANA, OVO) until real-device
- * app-specific formats are captured and verified.
+ * Shared modular base for Indonesian e-wallet parsers (`GoPay`, `DANA`, `OVO`, `ShopeePay`)
+ * until real-device app-specific formats are captured and verified.
  */
 abstract class BaseEWalletNotificationParser : NotificationParser {
     override val isFormatVerified: Boolean = false
@@ -32,8 +32,7 @@ abstract class BaseEWalletNotificationParser : NotificationParser {
         }
 
         val amount = NotificationTextParsingUtils.extractPositiveIdrAmount(combined)
-        val hasSuccessMarker = listOf("berhasil", "sukses", "top up", "top-up", "pembayaran", "bayar", "diterima")
-            .any { lower.contains(it) }
+        val hasSuccessMarker = SUCCESS_MARKERS.any { lower.contains(it) }
 
         if (!hasSuccessMarker || amount == null) {
             return ParsedNotificationResult(
@@ -46,9 +45,18 @@ abstract class BaseEWalletNotificationParser : NotificationParser {
             )
         }
 
-        val isIncoming = lower.contains("top up") || lower.contains("top-up") ||
-            lower.contains("saldo masuk") || lower.contains("diterima")
-        val isOutgoingTransfer = !isIncoming && (lower.contains("transfer") || lower.contains("kirim saldo"))
+        val hasIncomingKeyword = NotificationTextParsingUtils.isRefundOrCashbackCredit(lower) ||
+            INCOMING_MARKERS.any { lower.contains(it) }
+        val isOutgoingTransfer = OUTGOING_TRANSFER_MARKERS.any { lower.contains(it) } ||
+            (lower.contains("transfer") && !hasIncomingKeyword)
+        val isOutgoingSpend = EXPENSE_MARKERS.any { lower.contains(it) } ||
+            NotificationTextParsingUtils.isAdminFeeDebit(lower)
+        val isIncoming = NotificationTextParsingUtils.isRefundOrCashbackCredit(lower) || (
+            !isOutgoingTransfer &&
+                !isOutgoingSpend &&
+                hasIncomingKeyword
+            )
+
         val proposedType = when {
             isIncoming -> TransactionType.INCOME
             isOutgoingTransfer -> TransactionType.TRANSFER
@@ -65,7 +73,10 @@ abstract class BaseEWalletNotificationParser : NotificationParser {
             merchantOrCounterparty = counterparty,
             recipientName = if (proposedType == TransactionType.TRANSFER) counterparty else null,
             destinationInstitution = if (proposedType == TransactionType.TRANSFER) {
-                NotificationTextParsingUtils.extractDestinationInstitution(combined)
+                NotificationTextParsingUtils.extractDestinationInstitution(
+                    text = combined,
+                    excludeInstitution = institutionName
+                )
             } else {
                 null
             },
@@ -76,12 +87,36 @@ abstract class BaseEWalletNotificationParser : NotificationParser {
             isFormatVerified = isFormatVerified
         )
     }
+
+    private companion object {
+        val SUCCESS_MARKERS = listOf(
+            "berhasil", "sukses", "top up", "top-up", "isi saldo", "pembayaran", "bayar",
+            "diterima", "received", "paid", "payment", "spent", "transfer", "kirim saldo",
+            "kirim uang", "tarik saldo", "withdraw", "refund", "pengembalian dana", "cashback",
+            "biaya admin", "admin fee", "success", "successful"
+        )
+
+        val INCOMING_MARKERS = listOf(
+            "top up", "top-up", "isi saldo", "saldo masuk", "uang masuk", "dana masuk",
+            "transfer masuk", "diterima", "menerima saldo", "menerima transfer", "bertambah",
+            "received", "added to your", "uang diterima"
+        )
+
+        val OUTGOING_TRANSFER_MARKERS = listOf(
+            "transfer ke", "transfer saldo", "kirim saldo", "kirim uang", "send money",
+            "tarik saldo", "tarik tunai", "withdraw", "ke rekening", "ke rek", "ke bank"
+        )
+
+        val EXPENSE_MARKERS = listOf(
+            "pembayaran", "bayar", "qris", "pembelian", "merchant", "payment", "paid", "spent"
+        )
+    }
 }
 
 class GoPayNotificationParser @Inject constructor() : BaseEWalletNotificationParser() {
     override val parserId: String = "gopay"
     override val institutionName: String = "GoPay"
-    override val supportedPackages: Set<String> = setOf("com.gojek.app")
+    override val supportedPackages: Set<String> = setOf("com.gojek.app", "com.gojek.gopay")
 }
 
 class DanaNotificationParser @Inject constructor() : BaseEWalletNotificationParser() {
@@ -101,4 +136,3 @@ class ShopeePayNotificationParser @Inject constructor() : BaseEWalletNotificatio
     override val institutionName: String = "ShopeePay"
     override val supportedPackages: Set<String> = setOf("com.shopee.id", "com.shopeepay.id")
 }
-

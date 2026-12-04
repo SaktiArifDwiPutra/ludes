@@ -2,8 +2,10 @@ package com.personalfinance.placeholder.di
 
 import com.personalfinance.placeholder.notification.parser.NotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.BcaNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.BriNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.DanaNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.GoPayNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.MandiriNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.OvoNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.SeaBankNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.ShopeePayNotificationParser
@@ -24,6 +26,14 @@ abstract class NotificationParserModule {
     @Binds
     @IntoSet
     abstract fun bindSeaBankParser(impl: SeaBankNotificationParser): NotificationParser
+
+    @Binds
+    @IntoSet
+    abstract fun bindMandiriParser(impl: MandiriNotificationParser): NotificationParser
+
+    @Binds
+    @IntoSet
+    abstract fun bindBriParser(impl: BriNotificationParser): NotificationParser
 
     @Binds
     @IntoSet
