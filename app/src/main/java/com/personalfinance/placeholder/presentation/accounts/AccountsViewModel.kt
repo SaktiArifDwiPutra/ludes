@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalfinance.placeholder.core.format.IdrFormatter
 import com.personalfinance.placeholder.core.model.AppResult
+import com.personalfinance.placeholder.domain.model.AccountOwnershipIdentifier
 import com.personalfinance.placeholder.domain.model.AccountType
 import com.personalfinance.placeholder.domain.model.AccountWithBalance
 import com.personalfinance.placeholder.domain.model.BalanceMode
 import com.personalfinance.placeholder.domain.repository.AccountRepository
+import com.personalfinance.placeholder.domain.repository.NotificationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,7 @@ import javax.inject.Inject
 
 data class AccountsUiState(
     val accounts: List<AccountWithBalance> = emptyList(),
+    val ownershipIdentifiersByAccount: Map<String, List<AccountOwnershipIdentifier>> = emptyMap(),
     val totalActiveBalance: Long = 0L,
     val activeAccountCount: Int = 0,
     val showArchived: Boolean = false,
@@ -32,6 +35,7 @@ data class AccountsUiState(
 @HiltViewModel
 class AccountsViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
+    private val notificationRepository: NotificationRepository,
     private val clock: Clock
 ) : ViewModel() {
 
@@ -43,14 +47,18 @@ class AccountsViewModel @Inject constructor(
         accountRepository.observeAccountBalances(includeArchived = includeArchived)
     }
 
+    private val ownershipFlow = notificationRepository.observeOwnershipIdentifiers()
+
     val uiState: StateFlow<AccountsUiState> = combine(
         accountsFlow,
+        ownershipFlow,
         showArchivedFlow,
         errorMessageFlow
-    ) { accounts, showArchived, error ->
+    ) { accounts, ownerships, showArchived, error ->
         val activeAccounts = accounts.filter { !it.account.isArchived }
         AccountsUiState(
             accounts = accounts,
+            ownershipIdentifiersByAccount = ownerships.groupBy { it.accountId },
             totalActiveBalance = activeAccounts.sumOf { it.displayBalance },
             activeAccountCount = activeAccounts.size,
             showArchived = showArchived,
@@ -186,6 +194,57 @@ class AccountsViewModel @Inject constructor(
             val result = accountRepository.deleteAccountIfUnused(accountId)
             if (result is AppResult.Error) {
                 errorMessageFlow.value = result.message
+            }
+        }
+    }
+
+    fun saveOwnershipIdentifier(
+        id: String?,
+        accountId: String,
+        institutionName: String,
+        ownerName: String,
+        accountIdentifier: String,
+        maskedIdentifier: String,
+        alias: String,
+        isVerified: Boolean,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = notificationRepository.upsertOwnershipIdentifier(
+                id = id,
+                accountId = accountId,
+                institutionName = institutionName,
+                packageName = null,
+                ownerName = ownerName,
+                accountIdentifier = accountIdentifier,
+                maskedIdentifier = maskedIdentifier,
+                alias = alias,
+                isVerified = isVerified
+            )
+            when (res) {
+                is AppResult.Success -> {
+                    errorMessageFlow.value = null
+                    onSuccess()
+                }
+                is AppResult.Error -> errorMessageFlow.value = res.message
+            }
+        }
+    }
+
+    fun setOwnershipVerified(identifierId: String, verified: Boolean) {
+        viewModelScope.launch {
+            val res = notificationRepository.setOwnershipVerified(identifierId, verified)
+            if (res is AppResult.Error) {
+                errorMessageFlow.value = res.message
+            }
+        }
+    }
+
+    fun deleteOwnershipIdentifier(identifierId: String) {
+        viewModelScope.launch {
+            val res = notificationRepository.deleteOwnershipIdentifier(identifierId)
+            if (res is AppResult.Error) {
+                errorMessageFlow.value = res.message
             }
         }
     }

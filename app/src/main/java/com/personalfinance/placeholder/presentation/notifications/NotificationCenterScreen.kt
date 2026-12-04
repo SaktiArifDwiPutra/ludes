@@ -1,0 +1,666 @@
+package com.personalfinance.placeholder.presentation.notifications
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalfinance.placeholder.core.format.DateFormatter
+import com.personalfinance.placeholder.core.format.IdrFormatter
+import com.personalfinance.placeholder.domain.model.Account
+import com.personalfinance.placeholder.domain.model.Category
+import com.personalfinance.placeholder.domain.model.NotificationReviewCandidate
+import com.personalfinance.placeholder.domain.model.NotificationSourceConfig
+import com.personalfinance.placeholder.domain.model.OwnershipConfidence
+import com.personalfinance.placeholder.domain.model.TransactionType
+import com.personalfinance.placeholder.notification.service.NotificationAccessHelper
+import com.personalfinance.placeholder.presentation.theme.FinanceTheme
+
+@Composable
+fun NotificationCenterScreen(
+    modifier: Modifier = Modifier,
+    viewModel: NotificationCenterViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var resolvingCandidate by remember { mutableStateOf<NotificationReviewCandidate?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPermissionStatus(
+                    NotificationAccessHelper.isNotificationAccessGranted(context)
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        viewModel.refreshPermissionStatus(NotificationAccessHelper.isNotificationAccessGranted(context))
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearSnackbar()
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                PermissionOnboardingCard(
+                    isPermissionGranted = uiState.isPermissionGranted,
+                    isDetectionEnabled = uiState.isDetectionEnabled,
+                    onToggleDetection = viewModel::setDetectionEnabled,
+                    onOpenSettings = { NotificationAccessHelper.openNotificationListenerSettings(context) }
+                )
+            }
+
+            item {
+                Text(
+                    text = "Monitored Financial Apps",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            items(
+                items = uiState.sources,
+                key = { it.packageName }
+            ) { source ->
+                NotificationSourceCard(
+                    source = source,
+                    accounts = uiState.activeAccounts,
+                    onToggleEnabled = { enabled ->
+                        viewModel.setSourceEnabled(source.packageName, enabled)
+                    },
+                    onSelectAccount = { accountId ->
+                        viewModel.setSourceDefaultAccount(source.packageName, accountId)
+                    }
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Review Queue (${uiState.pendingCandidates.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (uiState.pendingCandidates.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ) {
+                        Text(
+                            text = "No pending notification candidates. Uncertain transactions, unverified parser formats, and ambiguous transfers appear here for your confirmation.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = uiState.pendingCandidates,
+                    key = { it.id }
+                ) { candidate ->
+                    ReviewCandidateCard(
+                        candidate = candidate,
+                        onReviewAndConfirm = { resolvingCandidate = candidate },
+                        onIgnore = { viewModel.ignoreCandidate(candidate.id) }
+                    )
+                }
+            }
+        }
+    }
+
+    resolvingCandidate?.let { candidate ->
+        ResolveCandidateDialog(
+            candidate = candidate,
+            accounts = uiState.activeAccounts,
+            incomeCategories = uiState.incomeCategories,
+            expenseCategories = uiState.expenseCategories,
+            onDismiss = { resolvingCandidate = null },
+            onConfirmSingle = { type, amountRaw, accountId, categoryId, desc, merchant, note ->
+                viewModel.confirmCandidateAsIncomeOrExpense(
+                    candidate = candidate,
+                    type = type,
+                    amountRaw = amountRaw,
+                    accountId = accountId,
+                    categoryId = categoryId,
+                    description = desc,
+                    merchant = merchant,
+                    note = note,
+                    onSuccess = { resolvingCandidate = null }
+                )
+            },
+            onConfirmTransfer = { fromId, toId, amountRaw, feeRaw, feeCategoryId, desc, note ->
+                viewModel.confirmCandidateAsTransfer(
+                    candidate = candidate,
+                    fromAccountId = fromId,
+                    toAccountId = toId,
+                    amountRaw = amountRaw,
+                    feeRaw = feeRaw,
+                    feeCategoryId = feeCategoryId,
+                    description = desc,
+                    note = note,
+                    onSuccess = { resolvingCandidate = null }
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionOnboardingCard(
+    isPermissionGranted: Boolean,
+    isDetectionEnabled: Boolean,
+    onToggleDetection: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val semanticColors = FinanceTheme.semanticColors
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Local Notification Detection",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = if (isPermissionGranted) {
+                    "Android Notification Access: Granted"
+                } else {
+                    "Android Notification Access: Not granted"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isPermissionGranted) semanticColors.income else semanticColors.warning
+            )
+            Text(
+                text = "LUDES reads notifications strictly on this device to detect transactions from apps you enable below. Full payloads are never logged or transmitted, and LUDES never asks for bank credentials, PINs, or OTPs.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Enable detection",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Switch(
+                    checked = isDetectionEnabled,
+                    onCheckedChange = onToggleDetection
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (isPermissionGranted) {
+                        "Manage Android Notification Access"
+                    } else {
+                        "Grant Notification Access in Android Settings"
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationSourceCard(
+    source: NotificationSourceConfig,
+    accounts: List<Account>,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectAccount: (String?) -> Unit
+) {
+    var showAccountMenu by remember { mutableStateOf(false) }
+    val linkedName = accounts.firstOrNull { it.id == source.defaultAccountId }?.name ?: "None"
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = source.displayName,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "${source.packageName} • " + if (source.isFormatVerified) {
+                            "Format verified"
+                        } else {
+                            "Format unverified (routes to review)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = source.isEnabled,
+                    onCheckedChange = onToggleEnabled
+                )
+            }
+
+            Box {
+                OutlinedButton(onClick = { showAccountMenu = true }) {
+                    Text("Default LUDES account: $linkedName")
+                }
+                DropdownMenu(
+                    expanded = showAccountMenu,
+                    onDismissRequest = { showAccountMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("None (ask in review)") },
+                        onClick = {
+                            showAccountMenu = false
+                            onSelectAccount(null)
+                        }
+                    )
+                    accounts.forEach { account ->
+                        DropdownMenuItem(
+                            text = { Text(account.name) },
+                            onClick = {
+                                showAccountMenu = false
+                                onSelectAccount(account.id)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewCandidateCard(
+    candidate: NotificationReviewCandidate,
+    onReviewAndConfirm: () -> Unit,
+    onIgnore: () -> Unit
+) {
+    val semanticColors = FinanceTheme.semanticColors
+    val confidenceColor = when (candidate.ownershipConfidence) {
+        OwnershipConfidence.HIGH -> semanticColors.income
+        OwnershipConfidence.MEDIUM -> semanticColors.warning
+        OwnershipConfidence.LOW -> semanticColors.neutral
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${candidate.sourceAppLabel} • ${candidate.classification.name}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Ownership: ${candidate.ownershipConfidence.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = confidenceColor
+                )
+            }
+
+            candidate.amount?.let { amount ->
+                Text(
+                    text = IdrFormatter.format(amount),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+
+            Text(
+                text = candidate.description,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = candidate.reviewReason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Posted: ${DateFormatter.formatDateTime(candidate.notificationPostedAt)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onIgnore) {
+                    Text("Ignore")
+                }
+                Button(onClick = onReviewAndConfirm) {
+                    Text("Review & Confirm")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResolveCandidateDialog(
+    candidate: NotificationReviewCandidate,
+    accounts: List<Account>,
+    incomeCategories: List<Category>,
+    expenseCategories: List<Category>,
+    onDismiss: () -> Unit,
+    onConfirmSingle: (
+        type: TransactionType,
+        amountRaw: String,
+        accountId: String?,
+        categoryId: String?,
+        description: String,
+        merchant: String,
+        note: String
+    ) -> Unit,
+    onConfirmTransfer: (
+        fromAccountId: String?,
+        toAccountId: String?,
+        amountRaw: String,
+        feeRaw: String,
+        feeCategoryId: String?,
+        description: String,
+        note: String
+    ) -> Unit
+) {
+    var selectedType by remember {
+        mutableStateOf(candidate.proposedType ?: TransactionType.EXPENSE)
+    }
+    var amountRaw by remember { mutableStateOf(candidate.amount?.toString().orEmpty()) }
+    var description by remember { mutableStateOf(candidate.description) }
+    var merchant by remember { mutableStateOf(candidate.merchant.orEmpty()) }
+    var note by remember {
+        mutableStateOf(candidate.referenceNumber?.let { "Ref: $it" }.orEmpty())
+    }
+    var selectedAccountId by remember {
+        mutableStateOf(candidate.suggestedSourceAccountId ?: accounts.firstOrNull()?.id)
+    }
+    var destinationAccountId by remember {
+        mutableStateOf(
+            candidate.suggestedDestinationAccountId
+                ?: accounts.firstOrNull { it.id != selectedAccountId }?.id
+        )
+    }
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var feeRaw by remember { mutableStateOf("") }
+
+    val categories = if (selectedType == TransactionType.INCOME) incomeCategories else expenseCategories
+    val typeOptions = listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Confirm Notification") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    typeOptions.forEachIndexed { index, type ->
+                        SegmentedButton(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = typeOptions.size)
+                        ) {
+                            Text(
+                                when (type) {
+                                    TransactionType.EXPENSE -> "Expense"
+                                    TransactionType.INCOME -> "Income"
+                                    TransactionType.TRANSFER -> "Transfer"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountRaw,
+                    onValueChange = { input -> amountRaw = input.filter { it.isDigit() } },
+                    label = { Text("Amount (IDR)") },
+                    prefix = { Text("Rp") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                AccountPickerButton(
+                    label = if (selectedType == TransactionType.TRANSFER) "From account" else "Account",
+                    accounts = accounts,
+                    selectedId = selectedAccountId,
+                    onSelect = { selectedAccountId = it }
+                )
+
+                if (selectedType == TransactionType.TRANSFER) {
+                    AccountPickerButton(
+                        label = "To account",
+                        accounts = accounts,
+                        selectedId = destinationAccountId,
+                        onSelect = { destinationAccountId = it }
+                    )
+                    OutlinedTextField(
+                        value = feeRaw,
+                        onValueChange = { input -> feeRaw = input.filter { it.isDigit() } },
+                        label = { Text("Transfer fee (optional)") },
+                        prefix = { Text("Rp") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(text = "Category", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedCategoryId == null,
+                            onClick = { selectedCategoryId = null },
+                            label = { Text("Uncategorized") }
+                        )
+                        categories.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategoryId == cat.id,
+                                onClick = { selectedCategoryId = cat.id },
+                                label = { Text(cat.name) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (selectedType != TransactionType.TRANSFER) {
+                    OutlinedTextField(
+                        value = merchant,
+                        onValueChange = { merchant = it },
+                        label = { Text("Merchant (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = accounts.isNotEmpty() &&
+                    (selectedType != TransactionType.TRANSFER || accounts.size >= 2),
+                onClick = {
+                    if (selectedType == TransactionType.TRANSFER) {
+                        onConfirmTransfer(
+                            selectedAccountId,
+                            destinationAccountId,
+                            amountRaw,
+                            feeRaw,
+                            expenseCategories.firstOrNull { it.name == "Bills" }?.id,
+                            description,
+                            note
+                        )
+                    } else {
+                        onConfirmSingle(
+                            selectedType,
+                            amountRaw,
+                            selectedAccountId,
+                            selectedCategoryId,
+                            description,
+                            merchant,
+                            note
+                        )
+                    }
+                }
+            ) {
+                Text("Confirm")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun AccountPickerButton(
+    label: String,
+    accounts: List<Account>,
+    selectedId: String?,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val name = accounts.firstOrNull { it.id == selectedId }?.name ?: "Select account"
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("$label: $name")
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            accounts.forEach { account ->
+                DropdownMenuItem(
+                    text = { Text(account.name) },
+                    onClick = {
+                        expanded = false
+                        onSelect(account.id)
+                    }
+                )
+            }
+        }
+    }
+}
+

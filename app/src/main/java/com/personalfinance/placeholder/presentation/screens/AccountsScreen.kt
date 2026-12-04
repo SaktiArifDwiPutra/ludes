@@ -60,9 +60,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalfinance.placeholder.core.format.DateFormatter
 import com.personalfinance.placeholder.core.format.IdrFormatter
+import com.personalfinance.placeholder.domain.model.AccountOwnershipIdentifier
 import com.personalfinance.placeholder.domain.model.AccountType
 import com.personalfinance.placeholder.domain.model.AccountWithBalance
 import com.personalfinance.placeholder.domain.model.BalanceMode
+import com.personalfinance.placeholder.presentation.accounts.AccountOwnershipDialog
 import com.personalfinance.placeholder.presentation.accounts.AccountsViewModel
 import com.personalfinance.placeholder.presentation.components.SectionPlaceholderState
 
@@ -92,6 +94,7 @@ fun AccountsScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
     var adjustingAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
+    var ownershipAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
     var deletingAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
 
     LaunchedEffect(uiState.errorMessage) {
@@ -162,10 +165,13 @@ fun AccountsScreen(
                             items = uiState.accounts,
                             key = { it.account.id }
                         ) { item ->
+                            val accountOwnerships = uiState.ownershipIdentifiersByAccount[item.account.id].orEmpty()
                             AccountRowCard(
                                 item = item,
+                                ownershipIdentifiers = accountOwnerships,
                                 onEdit = { editingAccount = item },
                                 onAdjustBalance = { adjustingAccount = item },
+                                onManageOwnership = { ownershipAccount = item },
                                 onToggleArchive = {
                                     viewModel.setArchived(item.account.id, !item.account.isArchived)
                                 },
@@ -222,6 +228,30 @@ fun AccountsScreen(
                     onSuccess = { adjustingAccount = null }
                 )
             }
+        )
+    }
+
+    ownershipAccount?.let { account ->
+        val identifiers = uiState.ownershipIdentifiersByAccount[account.account.id].orEmpty()
+        AccountOwnershipDialog(
+            account = account.account,
+            identifiers = identifiers,
+            onDismiss = { ownershipAccount = null },
+            onSaveIdentifier = { id, inst, owner, accNum, masked, alias, verified, onDone ->
+                viewModel.saveOwnershipIdentifier(
+                    id = id,
+                    accountId = account.account.id,
+                    institutionName = inst,
+                    ownerName = owner,
+                    accountIdentifier = accNum,
+                    maskedIdentifier = masked,
+                    alias = alias,
+                    isVerified = verified,
+                    onSuccess = onDone
+                )
+            },
+            onToggleVerified = viewModel::setOwnershipVerified,
+            onDeleteIdentifier = viewModel::deleteOwnershipIdentifier
         )
     }
 
@@ -299,8 +329,10 @@ private fun RecordedTotalHeader(
 @Composable
 private fun AccountRowCard(
     item: AccountWithBalance,
+    ownershipIdentifiers: List<AccountOwnershipIdentifier>,
     onEdit: () -> Unit,
     onAdjustBalance: () -> Unit,
+    onManageOwnership: () -> Unit,
     onToggleArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -356,6 +388,13 @@ private fun AccountRowCard(
                                 onEdit()
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Manage ownership IDs") },
+                            onClick = {
+                                menuExpanded = false
+                                onManageOwnership()
+                            }
+                        )
                         if (account.balanceMode != BalanceMode.CALCULATED) {
                             DropdownMenuItem(
                                 text = {
@@ -404,6 +443,15 @@ private fun AccountRowCard(
                     text = "Last confirmed: ${DateFormatter.formatDateTime(confirmedAt)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (ownershipIdentifiers.isNotEmpty()) {
+                val verifiedCount = ownershipIdentifiers.count { it.isVerified }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${ownershipIdentifiers.size} ownership ID(s) • $verifiedCount verified",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }

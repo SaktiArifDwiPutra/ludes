@@ -1,5 +1,6 @@
 package com.personalfinance.placeholder.presentation.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +19,10 @@ import com.personalfinance.placeholder.BuildConfig
 import com.personalfinance.placeholder.data.local.AppDatabase
 
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    onOpenNotificationCenter: () -> Unit = {}
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -35,13 +39,17 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         )
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-        SettingsSectionHeader(title = "Upcoming Controls")
+        SettingsSectionHeader(title = "Detection & Automation")
         ListItem(
-            headlineContent = { Text("Notification detection") },
+            modifier = Modifier.clickable(onClick = onOpenNotificationCenter),
+            headlineContent = { Text("Notification detection & review queue") },
             supportingContent = {
-                Text("Notification access and source app allowlist will be configured in M3.")
+                Text("Configure notification access, monitored financial apps, and confirm pending candidates.")
             }
         )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+        SettingsSectionHeader(title = "Upcoming Controls")
         ListItem(
             headlineContent = { Text("Categories & rules") },
             supportingContent = {
@@ -59,7 +67,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSectionHeader(title = "Application Info")
         ListItem(
             headlineContent = { Text("App version") },
-            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M2 Transactions & Transfers)") }
+            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M3 Notifications & Ownership)") }
         )
         ListItem(
             headlineContent = { Text("Database schema version") },

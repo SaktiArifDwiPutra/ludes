@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.personalfinance.placeholder.R
+import com.personalfinance.placeholder.presentation.notifications.NotificationCenterScreen
 import com.personalfinance.placeholder.presentation.screens.AccountsScreen
 import com.personalfinance.placeholder.presentation.screens.AnalyticsScreen
 import com.personalfinance.placeholder.presentation.screens.HomeScreen
@@ -42,7 +43,8 @@ fun FinanceAppScaffold(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
-    val isSettingsRoute = currentRoute == AppDestination.Settings.route
+    val isSecondaryRoute = currentRoute == AppDestination.Settings.route ||
+        currentRoute == AppDestination.NotificationCenter.route
 
     val topBarTitle = when (currentRoute) {
         AppDestination.Home.route -> stringResource(R.string.nav_home)
@@ -51,6 +53,7 @@ fun FinanceAppScaffold(
         AppDestination.Accounts.route -> stringResource(R.string.nav_accounts)
         AppDestination.Planner.route -> stringResource(R.string.nav_planner)
         AppDestination.Settings.route -> stringResource(R.string.nav_settings)
+        AppDestination.NotificationCenter.route -> stringResource(R.string.nav_notification_center)
         else -> stringResource(R.string.app_name)
     }
 
@@ -66,7 +69,7 @@ fun FinanceAppScaffold(
                     )
                 },
                 navigationIcon = {
-                    if (isSettingsRoute) {
+                    if (isSecondaryRoute) {
                         IconButton(onClick = { navController.popBackStack() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -76,7 +79,7 @@ fun FinanceAppScaffold(
                     }
                 },
                 actions = {
-                    if (!isSettingsRoute) {
+                    if (!isSecondaryRoute) {
                         IconButton(onClick = {
                             navController.navigate(AppDestination.Settings.route) {
                                 launchSingleTop = true
@@ -92,7 +95,7 @@ fun FinanceAppScaffold(
             )
         },
         bottomBar = {
-            if (!isSettingsRoute) {
+            if (!isSecondaryRoute) {
                 NavigationBar {
                     topLevelDestinations.forEach { item ->
                         val selected = currentDestination?.hierarchy?.any {
@@ -150,7 +153,16 @@ fun FinanceAppScaffold(
                 PlannerScreen()
             }
             composable(AppDestination.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(
+                    onOpenNotificationCenter = {
+                        navController.navigate(AppDestination.NotificationCenter.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(AppDestination.NotificationCenter.route) {
+                NotificationCenterScreen()
             }
         }
     }
