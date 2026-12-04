@@ -53,6 +53,10 @@ data class Transaction(
             require(transferGroupId != null && transferDirection != null) {
                 "Transfer transactions require transferGroupId and transferDirection"
             }
+        } else {
+            require(transferDirection == null) {
+                "Non-transfer transactions must not set transferDirection"
+            }
         }
     }
 }

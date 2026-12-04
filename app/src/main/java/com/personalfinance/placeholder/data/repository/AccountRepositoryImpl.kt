@@ -81,26 +81,28 @@ class AccountRepositoryImpl @Inject constructor(
         if (trimmedName.isEmpty()) {
             return AppResult.Error("Account name cannot be empty.")
         }
-        val existing = accountDao.getById(id)
-            ?: return AppResult.Error("Account not found.")
+        return database.withTransaction {
+            val existing = accountDao.getById(id)
+                ?: return@withTransaction AppResult.Error("Account not found.")
 
-        val now = clock.millis()
-        val manualBalance = when {
-            balanceMode == BalanceMode.MANUAL && existing.manualBalance == null ->
-                accountDao.getComputedBalance(id) ?: existing.openingBalance
-            balanceMode != BalanceMode.MANUAL -> null
-            else -> existing.manualBalance
+            val now = clock.millis()
+            val manualBalance = when {
+                balanceMode == BalanceMode.MANUAL && existing.manualBalance == null ->
+                    accountDao.getComputedBalance(id) ?: existing.openingBalance
+                balanceMode != BalanceMode.MANUAL -> null
+                else -> existing.manualBalance
+            }
+
+            val updated = existing.copy(
+                name = trimmedName,
+                type = type,
+                balanceMode = balanceMode,
+                manualBalance = manualBalance,
+                updatedAt = now
+            )
+            accountDao.update(updated)
+            AppResult.Success(updated.toDomain())
         }
-
-        val updated = existing.copy(
-            name = trimmedName,
-            type = type,
-            balanceMode = balanceMode,
-            manualBalance = manualBalance,
-            updatedAt = now
-        )
-        accountDao.update(updated)
-        return AppResult.Success(updated.toDomain())
     }
 
     override suspend fun setAccountArchived(id: String, archived: Boolean): AppResult<Unit> {
