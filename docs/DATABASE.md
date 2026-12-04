@@ -1,6 +1,6 @@
 # Database Design
 
-> **Status:** Milestone M6 implemented (`AppDatabase` v6 with `MIGRATION_1_2` through `MIGRATION_5_6`; schema exported under `app/schemas/`).
+> **Status:** Milestone M6.1 implemented (`AppDatabase` v7 with `MIGRATION_1_2` through `MIGRATION_6_7`; schema exported under `app/schemas/`).
 
 ## Core Principles
 
@@ -23,9 +23,12 @@
 9. `CategoryRuleEntity` (`category_rules`, v4) — Local keyword/merchant auto-categorization rules with `priority`, optional `sourcePackage` / `transactionType`, `isEnabled`, and FK `CASCADE` -> `categories.id`.
 10. `FinancialPlanEntity` (`financial_plans`, v6) — Monthly financial plan periods (`periodYear`, `periodMonth`, `startDateMillis`, `endDateMillis`, `startingFunds`, `status`, `isPrimary`, `livingBudgetAmount`, `emergencyReserveAmount`, `rolloverEnabled`, `rolloverAmount`, `livingBudgetCategoryIdsCsv`) strictly isolated from the actual transaction ledger.
 11. `PlannedItemEntity` (`planned_items`, v6) — Planned future income (`EXPECTED`/`RECEIVED`/`UNCERTAIN`/`CANCELLED`), consumption expenses (`MANDATORY`/`NEEDS`/`WANTS`), and savings allocations (`SAVINGS`) belonging to a plan (`FK CASCADE` -> `financial_plans.id`).
+12. `CalculationSheetEntity` (`calculation_sheets`, v7) — User financial calculation notebook (`id`, `title`, `description`, nullable `linkedPlanId` FK `SET_NULL` -> `financial_plans.id`, timestamps) strictly isolated from real transactions and balances.
+13. `CalculationBlockEntity` (`calculation_blocks`, v7) — Ordered calculation sections (`sheetId` FK `CASCADE` -> `calculation_sheets.id`, `sortOrder`, `title`, `description`, nullable `sourceBlockId` for sequential balance linking, optional `scheduledStartDateMillis`/`scheduledEndDateMillis`, `reminderEnabled`).
+14. `CalculationLineEntity` (`calculation_lines`, v7) — Individual hybrid calculation lines preserving verbatim `rawText`, optional `explicitMinAmount`/`explicitMaxAmount` range bounds, `sortOrder`, optional line-level schedule/reminder fields, and `FK CASCADE` -> `calculation_blocks.id`.
 
 ## Planned Entities (M7–M8)
-12. `BudgetEntity` (M7/M8) — Category budget limits per period with optional account scope.
-13. `ScenarioEntity` (M7) — Cloned alternative what-if scenarios referencing a primary plan.
-14. `SavingsGoalEntity` (M7–M8) — Savings targets and progress links.
+15. `BudgetEntity` (M7/M8) — Category budget limits per period with optional account scope.
+16. `ScenarioEntity` (M7) — Cloned alternative what-if scenarios referencing a primary plan.
+17. `SavingsGoalEntity` (M7–M8) — Savings targets and progress links.
 
