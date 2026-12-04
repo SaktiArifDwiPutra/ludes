@@ -66,7 +66,10 @@ class TransactionRepositoryImpl @Inject constructor(
         description: String,
         merchant: String?,
         occurredAt: Long,
-        note: String?
+        note: String?,
+        source: TransactionSource,
+        sourcePackage: String?,
+        sourceFingerprint: String?
     ): AppResult<Transaction> {
         if (type == TransactionType.TRANSFER) {
             return AppResult.Error("Use createTransfer for account-to-account transfers.")
@@ -96,9 +99,9 @@ class TransactionRepositoryImpl @Inject constructor(
                 occurredAt = occurredAt,
                 accountId = accountId,
                 categoryId = categoryId,
-                source = TransactionSource.MANUAL,
-                sourcePackage = null,
-                sourceFingerprint = null,
+                source = source,
+                sourcePackage = sourcePackage,
+                sourceFingerprint = sourceFingerprint,
                 note = note?.trim()?.takeIf { it.isNotEmpty() },
                 reviewStatus = ReviewStatus.VERIFIED,
                 createdAt = now,
@@ -170,7 +173,10 @@ class TransactionRepositoryImpl @Inject constructor(
         feeCategoryId: String?,
         description: String,
         occurredAt: Long,
-        note: String?
+        note: String?,
+        source: TransactionSource,
+        sourcePackage: String?,
+        sourceFingerprint: String?
     ): AppResult<String> {
         if (amount <= 0L) {
             return AppResult.Error("Transfer amount must be greater than Rp0.")
@@ -208,9 +214,9 @@ class TransactionRepositoryImpl @Inject constructor(
                     occurredAt = occurredAt,
                     accountId = fromAccountId,
                     categoryId = null,
-                    source = TransactionSource.MANUAL,
-                    sourcePackage = null,
-                    sourceFingerprint = null,
+                    source = source,
+                    sourcePackage = sourcePackage,
+                    sourceFingerprint = sourceFingerprint,
                     note = cleanedNote,
                     reviewStatus = ReviewStatus.VERIFIED,
                     createdAt = now,
@@ -228,9 +234,9 @@ class TransactionRepositoryImpl @Inject constructor(
                     occurredAt = occurredAt,
                     accountId = toAccountId,
                     categoryId = null,
-                    source = TransactionSource.MANUAL,
-                    sourcePackage = null,
-                    sourceFingerprint = null,
+                    source = source,
+                    sourcePackage = sourcePackage,
+                    sourceFingerprint = sourceFingerprint,
                     note = cleanedNote,
                     reviewStatus = ReviewStatus.VERIFIED,
                     createdAt = now + 1,
@@ -251,9 +257,9 @@ class TransactionRepositoryImpl @Inject constructor(
                     occurredAt = occurredAt,
                     accountId = fromAccountId,
                     categoryId = feeCategoryId,
-                    source = TransactionSource.MANUAL,
-                    sourcePackage = null,
-                    sourceFingerprint = null,
+                    source = source,
+                    sourcePackage = sourcePackage,
+                    sourceFingerprint = sourceFingerprint,
                     note = cleanedNote,
                     reviewStatus = ReviewStatus.VERIFIED,
                     createdAt = now + 2,

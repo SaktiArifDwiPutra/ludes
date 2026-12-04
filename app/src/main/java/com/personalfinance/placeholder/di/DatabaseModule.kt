@@ -9,15 +9,22 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.personalfinance.placeholder.data.local.AppDatabase
 import com.personalfinance.placeholder.data.local.DatabaseMigrations
 import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
+import com.personalfinance.placeholder.data.local.DefaultNotificationSourceSeeder
 import com.personalfinance.placeholder.data.local.dao.AccountDao
+import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
 import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
 import com.personalfinance.placeholder.data.local.dao.CategoryDao
+import com.personalfinance.placeholder.data.local.dao.NotificationCandidateDao
+import com.personalfinance.placeholder.data.local.dao.NotificationDedupDao
+import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
+import com.personalfinance.placeholder.data.repository.NotificationRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
+import com.personalfinance.placeholder.domain.repository.NotificationRepository
 import com.personalfinance.placeholder.domain.repository.TransactionRepository
 import dagger.Binds
 import dagger.Module
@@ -44,6 +51,7 @@ object DatabaseModule {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
                     seedDefaultCategories(db)
+                    seedDefaultNotificationSources(db)
                 }
             })
             .build()
@@ -65,6 +73,21 @@ object DatabaseModule {
         }
     }
 
+    private fun seedDefaultNotificationSources(db: SupportSQLiteDatabase) {
+        DefaultNotificationSourceSeeder.defaultSources().forEach { source ->
+            val values = ContentValues().apply {
+                put("packageName", source.packageName)
+                put("displayName", source.displayName)
+                put("institutionName", source.institutionName)
+                put("isEnabled", if (source.isEnabled) 1 else 0)
+                put("isFormatVerified", if (source.isFormatVerified) 1 else 0)
+                putNull("defaultAccountId")
+                put("updatedAt", source.updatedAt)
+            }
+            db.insert("notification_sources", SQLiteDatabase.CONFLICT_IGNORE, values)
+        }
+    }
+
     @Provides
     fun provideAccountDao(database: AppDatabase): AccountDao = database.accountDao()
 
@@ -77,6 +100,22 @@ object DatabaseModule {
     @Provides
     fun provideBalanceAdjustmentDao(database: AppDatabase): BalanceAdjustmentDao =
         database.balanceAdjustmentDao()
+
+    @Provides
+    fun provideNotificationSourceDao(database: AppDatabase): NotificationSourceDao =
+        database.notificationSourceDao()
+
+    @Provides
+    fun provideAccountOwnershipDao(database: AppDatabase): AccountOwnershipDao =
+        database.accountOwnershipDao()
+
+    @Provides
+    fun provideNotificationCandidateDao(database: AppDatabase): NotificationCandidateDao =
+        database.notificationCandidateDao()
+
+    @Provides
+    fun provideNotificationDedupDao(database: AppDatabase): NotificationDedupDao =
+        database.notificationDedupDao()
 }
 
 @Module
@@ -94,5 +133,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTransactionRepository(impl: TransactionRepositoryImpl): TransactionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindNotificationRepository(impl: NotificationRepositoryImpl): NotificationRepository
 }
 
