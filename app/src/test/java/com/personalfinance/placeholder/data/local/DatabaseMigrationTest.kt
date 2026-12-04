@@ -6,6 +6,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.personalfinance.placeholder.data.local.entity.CalculationBlockEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationLineEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationSheetEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -379,6 +382,198 @@ class DatabaseMigrationTest {
             assertEquals(1, accounts.size)
             assertEquals(3_000_000L, accounts.single().computedBalance)
             assertTrue(migratedDb.financialPlanDao().observePrimaryPlans().first().isEmpty())
+            assertTrue(migratedDb.calculationSheetDao().observeAllSheets().first().isEmpty())
+
+            migratedDb.close()
+        } finally {
+            dbFile.delete()
+            File(dbFile.absolutePath + "-wal").delete()
+            File(dbFile.absolutePath + "-shm").delete()
+        }
+    }
+
+    @Test
+    fun `migration 6 to 7 preserves v6 data and creates sheet tables`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "m6_7_${System.nanoTime()}.db")
+
+        try {
+            val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(6) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `accounts` (
+                                `id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL,
+                                `openingBalance` INTEGER NOT NULL, `openingBalanceDate` INTEGER NOT NULL,
+                                `currency` TEXT NOT NULL, `isArchived` INTEGER NOT NULL,
+                                `balanceMode` TEXT NOT NULL, `manualBalance` INTEGER,
+                                `lastConfirmedAt` INTEGER, `createdAt` INTEGER NOT NULL,
+                                `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_type` ON `accounts` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_isArchived` ON `accounts` (`isArchived`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `categories` (
+                                `id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL,
+                                `iconKey` TEXT NOT NULL, `colorHex` INTEGER NOT NULL,
+                                `isArchived` INTEGER NOT NULL, `isDefault` INTEGER NOT NULL,
+                                `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_type` ON `categories` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_isArchived` ON `categories` (`isArchived`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `transactions` (
+                                `id` TEXT NOT NULL, `type` TEXT NOT NULL, `amount` INTEGER NOT NULL,
+                                `description` TEXT NOT NULL, `merchant` TEXT, `occurredAt` INTEGER NOT NULL,
+                                `accountId` TEXT NOT NULL, `categoryId` TEXT, `source` TEXT NOT NULL,
+                                `sourcePackage` TEXT, `sourceFingerprint` TEXT, `note` TEXT,
+                                `reviewStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL,
+                                `updatedAt` INTEGER NOT NULL, `transferGroupId` TEXT,
+                                `transferDirection` TEXT, `linkedPlannedItemId` TEXT,
+                                PRIMARY KEY(`id`),
+                                FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                                FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_occurredAt` ON `transactions` (`occurredAt`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_reviewStatus` ON `transactions` (`reviewStatus`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transferGroupId` ON `transactions` (`transferGroupId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_sourceFingerprint` ON `transactions` (`sourceFingerprint`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `balance_adjustments` (
+                                `id` TEXT NOT NULL, `accountId` TEXT NOT NULL,
+                                `deltaAmount` INTEGER NOT NULL, `note` TEXT,
+                                `adjustedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL,
+                                PRIMARY KEY(`id`),
+                                FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_balance_adjustments_accountId` ON `balance_adjustments` (`accountId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_balance_adjustments_adjustedAt` ON `balance_adjustments` (`adjustedAt`)")
+
+                        DatabaseMigrations.MIGRATION_1_2.migrate(db)
+                        DatabaseMigrations.MIGRATION_2_3.migrate(db)
+                        DatabaseMigrations.MIGRATION_3_4.migrate(db)
+                        DatabaseMigrations.MIGRATION_4_5.migrate(db)
+                        DatabaseMigrations.MIGRATION_5_6.migrate(db)
+
+                        db.execSQL(
+                            """
+                            INSERT INTO `accounts` VALUES (
+                                'v6-acc-1', 'myBCA', 'BANK', 1500000, 1000, 'IDR', 0, 'CALCULATED', NULL, 1000, 1000, 1000
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO `transactions` VALUES (
+                                'v6-tx-1', 'EXPENSE', 50000, 'Coffee', 'Cafe', 2000, 'v6-acc-1', NULL,
+                                'MANUAL', NULL, NULL, NULL, 'VERIFIED', 2000, 2000, NULL, NULL, NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO `financial_plans` VALUES (
+                                'v6-plan-1', 'April Plan', 2026, 4, 1775001600000, 1777507200000,
+                                1500000, 'ACTIVE', 1, NULL, 900000, 300000, 0, 0, '', NULL, 2000, 2000
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO `planned_items` VALUES (
+                                'v6-item-1', 'v6-plan-1', 'EXPENSE', 'Internet', 300000, 1776038400000,
+                                NULL, 'ISP', 'MANDATORY', 'PLANNED', NULL, NULL, 2000, 2000
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+
+            val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+            helper.writableDatabase.close()
+            helper.close()
+
+            val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(*DatabaseMigrations.ALL_MIGRATIONS)
+                .allowMainThreadQueries()
+                .build()
+
+            val accounts = migratedDb.accountDao().observeAccountBalances(includeArchived = true).first()
+            assertEquals(1, accounts.size)
+            assertEquals(1_450_000L, accounts.single().computedBalance)
+
+            val plans = migratedDb.financialPlanDao().observePrimaryPlans().first()
+            assertEquals(1, plans.size)
+            assertEquals("April Plan", plans.single().name)
+            val plannedItems = migratedDb.plannedItemDao().observeByPlan("v6-plan-1").first()
+            assertEquals(1, plannedItems.size)
+
+            val dao = migratedDb.calculationSheetDao()
+            dao.insertSheet(
+                CalculationSheetEntity(
+                    id = "sheet-1",
+                    title = "Cashflow Note",
+                    description = null,
+                    linkedPlanId = "v6-plan-1",
+                    createdAt = 3000L,
+                    updatedAt = 3000L
+                )
+            )
+            dao.insertBlock(
+                CalculationBlockEntity(
+                    id = "block-1",
+                    sheetId = "sheet-1",
+                    sortOrder = 0,
+                    title = "Weekly",
+                    description = null,
+                    sourceBlockId = null,
+                    scheduledStartDateMillis = 1776124800000L,
+                    scheduledEndDateMillis = 1776729600000L,
+                    reminderEnabled = true,
+                    createdAt = 3000L,
+                    updatedAt = 3000L
+                )
+            )
+            dao.upsertLine(
+                CalculationLineEntity(
+                    id = "line-1",
+                    blockId = "block-1",
+                    sortOrder = 0,
+                    rawText = "700000",
+                    explicitMinAmount = null,
+                    explicitMaxAmount = null,
+                    scheduledStartDateMillis = null,
+                    scheduledEndDateMillis = null,
+                    reminderEnabled = false,
+                    createdAt = 3000L,
+                    updatedAt = 3000L
+                )
+            )
+
+            val sheets = dao.observeAllSheets().first()
+            assertEquals(1, sheets.size)
+            assertEquals("Cashflow Note", sheets.single().sheet.title)
+            assertEquals(1, sheets.single().blocks.size)
+            assertEquals("700000", sheets.single().blocks.single().lines.single().rawText)
 
             migratedDb.close()
         } finally {
