@@ -100,6 +100,7 @@ class TransactionsViewModel @Inject constructor(
     private val zoneId: ZoneId
 ) : ViewModel() {
 
+    private val formSaver = TransactionFormSaver(transactionRepository)
     private val filterFlow = MutableStateFlow(TransactionFilter())
     private val datePresetFlow = MutableStateFlow(DateRangePreset.ALL)
     private val formErrorFlow = MutableStateFlow<String?>(null)
@@ -261,46 +262,19 @@ class TransactionsViewModel @Inject constructor(
         note: String,
         onSuccess: () -> Unit
     ) {
-        val amount = IdrFormatter.parseWholeRupiah(amountRaw)
-        if (amount == null || amount <= 0L) {
-            formErrorFlow.value = "Enter a valid positive amount in IDR."
-            return
-        }
-        if (accountId.isNullOrBlank()) {
-            formErrorFlow.value = "Please select an account."
-            return
-        }
-        if (description.isBlank()) {
-            formErrorFlow.value = "Please enter a description."
-            return
-        }
-
         viewModelScope.launch {
             val previousTx = editingId?.let { transactionRepository.getTransactionById(it) }
-            val result = if (editingId == null) {
-                transactionRepository.createIncomeOrExpense(
-                    type = type,
-                    amount = amount,
-                    accountId = accountId,
-                    categoryId = categoryId,
-                    description = description,
-                    merchant = merchant,
-                    occurredAt = occurredAt,
-                    note = note
-                )
-            } else {
-                transactionRepository.updateIncomeOrExpense(
-                    id = editingId,
-                    type = type,
-                    amount = amount,
-                    accountId = accountId,
-                    categoryId = categoryId,
-                    description = description,
-                    merchant = merchant,
-                    occurredAt = occurredAt,
-                    note = note
-                )
-            }
+            val result = formSaver.saveIncomeOrExpense(
+                editingId = editingId,
+                type = type,
+                amountRaw = amountRaw,
+                accountId = accountId,
+                categoryId = categoryId,
+                description = description,
+                merchant = merchant,
+                occurredAt = occurredAt,
+                note = note
+            )
 
             when (result) {
                 is AppResult.Success -> {
@@ -340,55 +314,18 @@ class TransactionsViewModel @Inject constructor(
         note: String,
         onSuccess: () -> Unit
     ) {
-        val amount = IdrFormatter.parseWholeRupiah(amountRaw)
-        if (amount == null || amount <= 0L) {
-            formErrorFlow.value = "Enter a valid positive transfer amount."
-            return
-        }
-        val fee = if (feeRaw.isBlank()) 0L else IdrFormatter.parseWholeRupiah(feeRaw)
-        if (fee == null || fee < 0L) {
-            formErrorFlow.value = "Enter a valid non-negative transfer fee."
-            return
-        }
-        if (fromAccountId.isNullOrBlank() || toAccountId.isNullOrBlank()) {
-            formErrorFlow.value = "Select both source and destination accounts."
-            return
-        }
-        if (fromAccountId == toAccountId) {
-            formErrorFlow.value = "Source and destination accounts must be different."
-            return
-        }
-
         viewModelScope.launch {
-            val result = if (editingTransferGroupId == null) {
-                when (
-                    val createResult = transactionRepository.createTransfer(
-                        fromAccountId = fromAccountId,
-                        toAccountId = toAccountId,
-                        amount = amount,
-                        feeAmount = fee,
-                        feeCategoryId = if (fee > 0L) feeCategoryId else null,
-                        description = description,
-                        occurredAt = occurredAt,
-                        note = note
-                    )
-                ) {
-                    is AppResult.Success -> AppResult.Success(Unit)
-                    is AppResult.Error -> createResult
-                }
-            } else {
-                transactionRepository.updateTransfer(
-                    transferGroupId = editingTransferGroupId,
-                    fromAccountId = fromAccountId,
-                    toAccountId = toAccountId,
-                    amount = amount,
-                    feeAmount = fee,
-                    feeCategoryId = if (fee > 0L) feeCategoryId else null,
-                    description = description,
-                    occurredAt = occurredAt,
-                    note = note
-                )
-            }
+            val result = formSaver.saveTransfer(
+                editingTransferGroupId = editingTransferGroupId,
+                fromAccountId = fromAccountId,
+                toAccountId = toAccountId,
+                amountRaw = amountRaw,
+                feeRaw = feeRaw,
+                feeCategoryId = feeCategoryId,
+                description = description,
+                occurredAt = occurredAt,
+                note = note
+            )
 
             when (result) {
                 is AppResult.Success -> {

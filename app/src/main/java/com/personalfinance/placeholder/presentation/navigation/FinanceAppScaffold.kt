@@ -60,6 +60,16 @@ fun FinanceAppScaffold(
         else -> stringResource(R.string.app_name)
     }
 
+    val navigateToTopLevel: (AppDestination) -> Unit = { destination ->
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -107,15 +117,7 @@ fun FinanceAppScaffold(
                         val label = stringResource(item.labelRes)
                         NavigationBarItem(
                             selected = selected,
-                            onClick = {
-                                navController.navigate(item.destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { navigateToTopLevel(item.destination) },
                             icon = {
                                 Icon(
                                     imageVector = item.icon,
@@ -141,7 +143,16 @@ fun FinanceAppScaffold(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(AppDestination.Home.route) {
-                HomeScreen()
+                HomeScreen(
+                    onOpenTransactions = { navigateToTopLevel(AppDestination.Transactions) },
+                    onOpenAnalytics = { navigateToTopLevel(AppDestination.Analytics) },
+                    onOpenAccounts = { navigateToTopLevel(AppDestination.Accounts) },
+                    onOpenNotificationCenter = {
+                        navController.navigate(AppDestination.NotificationCenter.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
             composable(AppDestination.Transactions.route) {
                 TransactionsScreen()
