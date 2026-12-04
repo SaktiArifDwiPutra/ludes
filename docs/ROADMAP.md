@@ -3,7 +3,7 @@
 Tracks progress against [PROJECT_BRIEF_EN.md](../PROJECT_BRIEF_EN.md).
 
 - [x] **M0 — Project audit and foundation** (Completed: Gradle 9.3.1, AGP 9.1.0, Compose + Material 3, Hilt, 5-tab + Settings navigation, IDR & Indonesian date formatting, core unit tests, lint, docs)
-- [ ] **M1 — Room database and core domain**
+- [x] **M1 — Room database and core domain** (Implemented: Room v1 entities, DAOs, non-destructive migration registry, seeded starter categories, Account CRUD with Manual/Calculated/Hybrid modes, Transaction domain model, Robolectric SQLite DAO & repository tests)
 - [ ] **M2 — Manual transaction management**
 - [ ] **M3 — Notification detection foundation**
 - [ ] **M4 — Source parsers and categorization**
