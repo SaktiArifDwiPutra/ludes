@@ -130,7 +130,7 @@ class DatabaseMigrationTest {
 
             val sources = migratedDb.notificationSourceDao().observeAll().first()
             assertTrue(sources.isNotEmpty())
-            assertTrue(sources.all { !it.isEnabled && !it.isFormatVerified })
+            assertTrue(sources.all { it.isEnabled && !it.isFormatVerified })
 
             migratedDb.close()
         } finally {

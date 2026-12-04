@@ -101,6 +101,41 @@ class NotificationParserTest {
     }
 
     @Test
+    fun `parses myBCA Spent notification without Rp prefix as potential expense and never assumes transfer`() {
+        val result = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "mybca-spent-1",
+                postedAt = 1_780_000_000_000L,
+                title = "myBCA",
+                body = "Spent 10.000 at shoping"
+            )
+        )
+
+        assertEquals(NotificationClassification.SUCCESSFUL, result.classification)
+        assertEquals(TransactionType.EXPENSE, result.proposedType)
+        assertEquals(10_000L, result.amount)
+        assertEquals("shoping", result.merchantOrCounterparty)
+        assertNull(result.destinationInstitution)
+    }
+
+    @Test
+    fun `never parses OTP or PIN numbers as transaction amounts`() {
+        val otpResult = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "mybca-otp-1",
+                postedAt = 1_780_000_000_000L,
+                title = "Kode OTP myBCA",
+                body = "Kode OTP 456789 jangan berikan kepada siapa pun"
+            )
+        )
+
+        assertEquals(NotificationClassification.UNKNOWN, otpResult.classification)
+        assertNull(otpResult.amount)
+    }
+
+    @Test
     fun `handles missing title, missing body, malformed amount, and unsupported package without crashing`() {
         val missingTitle = registry.parse(
             NotificationInput("com.bca", "1", 100L, null, "Pembayaran QRIS berhasil Rp 45.000")

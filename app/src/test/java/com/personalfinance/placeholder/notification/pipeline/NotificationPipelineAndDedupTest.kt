@@ -158,6 +158,7 @@ class NotificationPipelineAndDedupTest {
     @Test
     fun `disabled source and global toggle ignore notifications safely`() = runTest {
         val processor = buildProcessor(verifiedTestParsers = true)
+        notificationRepository.setSourceEnabled("id.dana", false)
 
         val disabledSourceOutcome = processor.process(
             NotificationInput("id.dana", "k1", 1_000L, "Top up berhasil", "Top up Rp 50.000 berhasil")
@@ -169,6 +170,51 @@ class NotificationPipelineAndDedupTest {
             NotificationInput("com.bca.mybca.omni.android", "k2", 1_000L, "Transfer Berhasil", "Transfer Rp 50.000 ke SeaBank ****7890 berhasil")
         )
         assertEquals(NotificationProcessOutcome.DetectionDisabled, disabledGlobalOutcome)
+    }
+
+    @Test
+    fun `real-world unverified myBCA Spent notification routes to review queue as expense`() = runTest {
+        val unverifiedProcessor = buildProcessor(verifiedTestParsers = false)
+
+        val outcome = unverifiedProcessor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "mybca-spent-real",
+                postedAt = 1_780_000_090_000L,
+                title = "myBCA",
+                body = "Spent 10.000 at shoping"
+            )
+        )
+        assertTrue(outcome is NotificationProcessOutcome.QueuedForReview)
+
+        val pending = notificationRepository.observePendingReviewCandidates().first()
+        assertEquals(1, pending.size)
+        val candidate = pending.single()
+        assertEquals(NotificationClassification.SUCCESSFUL, candidate.classification)
+        assertEquals(TransactionType.EXPENSE, candidate.proposedType)
+        assertEquals(10_000L, candidate.amount)
+        assertEquals("shoping", candidate.merchant)
+        // Must not mutate account balance before user confirmation
+        assertEquals(
+            2_000_000L,
+            accountRepository.observeAccountBalances(false).first().first { it.account.id == bcaAccountId }.computedBalance
+        )
+    }
+
+    @Test
+    fun `unknown non-OTP notification from enabled source still reaches review queue`() = runTest {
+        val unverifiedProcessor = buildProcessor(verifiedTestParsers = false)
+
+        val outcome = unverifiedProcessor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "mybca-unk-1",
+                postedAt = 1_780_000_095_000L,
+                title = "myBCA Alert",
+                body = "Ada aktivitas baru pada kartu debit Anda"
+            )
+        )
+        assertTrue(outcome is NotificationProcessOutcome.QueuedForReview)
     }
 
     @Test
