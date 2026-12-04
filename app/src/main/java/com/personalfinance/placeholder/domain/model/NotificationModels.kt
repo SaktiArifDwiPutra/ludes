@@ -70,6 +70,7 @@ data class NotificationReviewCandidate(
     val referenceNumber: String?,
     val suggestedSourceAccountId: String?,
     val suggestedDestinationAccountId: String?,
+    val suggestedCategoryId: String? = null,
     val ownershipConfidence: OwnershipConfidence,
     val ownershipReason: String?,
     val notificationPostedAt: Long,
