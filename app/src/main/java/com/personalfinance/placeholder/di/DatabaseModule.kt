@@ -14,6 +14,7 @@ import com.personalfinance.placeholder.data.local.DefaultNotificationSourceSeede
 import com.personalfinance.placeholder.data.local.dao.AccountDao
 import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
 import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
+import com.personalfinance.placeholder.data.local.dao.CalculationSheetDao
 import com.personalfinance.placeholder.data.local.dao.CategoryDao
 import com.personalfinance.placeholder.data.local.dao.CategoryRuleDao
 import com.personalfinance.placeholder.data.local.dao.FinancialPlanDao
@@ -23,12 +24,14 @@ import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.dao.PlannedItemDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
+import com.personalfinance.placeholder.data.repository.CalculationSheetRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRuleRepositoryImpl
 import com.personalfinance.placeholder.data.repository.NotificationRepositoryImpl
 import com.personalfinance.placeholder.data.repository.PlannerRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.repository.AccountRepository
+import com.personalfinance.placeholder.domain.repository.CalculationSheetRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.NotificationRepository
@@ -154,6 +157,10 @@ object DatabaseModule {
     @Provides
     fun providePlannedItemDao(database: AppDatabase): PlannedItemDao =
         database.plannedItemDao()
+
+    @Provides
+    fun provideCalculationSheetDao(database: AppDatabase): CalculationSheetDao =
+        database.calculationSheetDao()
 }
 
 @Module
@@ -183,5 +190,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindPlannerRepository(impl: PlannerRepositoryImpl): PlannerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCalculationSheetRepository(impl: CalculationSheetRepositoryImpl): CalculationSheetRepository
 }
 

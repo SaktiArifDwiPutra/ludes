@@ -276,11 +276,78 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `calculation_sheets` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT,
+                    `linkedPlanId` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`linkedPlanId`) REFERENCES `financial_plans`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_sheets_linkedPlanId` ON `calculation_sheets` (`linkedPlanId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_sheets_updatedAt` ON `calculation_sheets` (`updatedAt`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `calculation_blocks` (
+                    `id` TEXT NOT NULL,
+                    `sheetId` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT,
+                    `sourceBlockId` TEXT,
+                    `scheduledStartDateMillis` INTEGER,
+                    `scheduledEndDateMillis` INTEGER,
+                    `reminderEnabled` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`sheetId`) REFERENCES `calculation_sheets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_blocks_sheetId_sortOrder` ON `calculation_blocks` (`sheetId`, `sortOrder`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_blocks_sourceBlockId` ON `calculation_blocks` (`sourceBlockId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_blocks_scheduledStartDateMillis` ON `calculation_blocks` (`scheduledStartDateMillis`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `calculation_lines` (
+                    `id` TEXT NOT NULL,
+                    `blockId` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `rawText` TEXT NOT NULL,
+                    `explicitMinAmount` INTEGER,
+                    `explicitMaxAmount` INTEGER,
+                    `scheduledStartDateMillis` INTEGER,
+                    `scheduledEndDateMillis` INTEGER,
+                    `reminderEnabled` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`blockId`) REFERENCES `calculation_blocks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_lines_blockId_sortOrder` ON `calculation_lines` (`blockId`, `sortOrder`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_calculation_lines_scheduledStartDateMillis` ON `calculation_lines` (`scheduledStartDateMillis`)")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
         MIGRATION_3_4,
         MIGRATION_4_5,
-        MIGRATION_5_6
+        MIGRATION_5_6,
+        MIGRATION_6_7
     )
 }

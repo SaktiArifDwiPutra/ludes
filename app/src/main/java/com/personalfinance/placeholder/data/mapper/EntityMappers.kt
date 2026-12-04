@@ -4,6 +4,11 @@ import com.personalfinance.placeholder.data.local.dao.AccountWithComputedBalance
 import com.personalfinance.placeholder.data.local.entity.AccountEntity
 import com.personalfinance.placeholder.data.local.entity.AccountOwnershipEntity
 import com.personalfinance.placeholder.data.local.entity.BalanceAdjustmentEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationBlockEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationBlockWithLines
+import com.personalfinance.placeholder.data.local.entity.CalculationLineEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationSheetEntity
+import com.personalfinance.placeholder.data.local.entity.CalculationSheetWithBlocks
 import com.personalfinance.placeholder.data.local.entity.CategoryEntity
 import com.personalfinance.placeholder.data.local.entity.CategoryRuleEntity
 import com.personalfinance.placeholder.data.local.entity.FinancialPlanEntity
@@ -22,6 +27,9 @@ import com.personalfinance.placeholder.domain.model.NotificationReviewCandidate
 import com.personalfinance.placeholder.domain.model.NotificationSourceConfig
 import com.personalfinance.placeholder.domain.model.PlannedItem
 import com.personalfinance.placeholder.domain.model.Transaction
+import com.personalfinance.placeholder.domain.sheet.CalculationBlock
+import com.personalfinance.placeholder.domain.sheet.CalculationLine
+import com.personalfinance.placeholder.domain.sheet.CalculationSheet
 
 fun AccountEntity.toDomain(): Account = Account(
     id = id,
@@ -228,5 +236,63 @@ fun PlannedItemEntity.toDomain(): PlannedItem = PlannedItem(
     note = note,
     createdAt = createdAt,
     updatedAt = updatedAt
+)
+
+fun CalculationLineEntity.toDomain(): CalculationLine = CalculationLine(
+    id = id,
+    blockId = blockId,
+    sortOrder = sortOrder,
+    rawText = rawText,
+    explicitMinAmount = explicitMinAmount,
+    explicitMaxAmount = explicitMaxAmount,
+    scheduledStartDateMillis = scheduledStartDateMillis,
+    scheduledEndDateMillis = scheduledEndDateMillis,
+    reminderEnabled = reminderEnabled,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun CalculationLine.toEntity(): CalculationLineEntity = CalculationLineEntity(
+    id = id,
+    blockId = blockId,
+    sortOrder = sortOrder,
+    rawText = rawText,
+    explicitMinAmount = explicitMinAmount,
+    explicitMaxAmount = explicitMaxAmount,
+    scheduledStartDateMillis = scheduledStartDateMillis,
+    scheduledEndDateMillis = scheduledEndDateMillis,
+    reminderEnabled = reminderEnabled,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun CalculationBlockEntity.toDomain(lines: List<CalculationLine>): CalculationBlock = CalculationBlock(
+    id = id,
+    sheetId = sheetId,
+    sortOrder = sortOrder,
+    title = title,
+    description = description,
+    sourceBlockId = sourceBlockId,
+    scheduledStartDateMillis = scheduledStartDateMillis,
+    scheduledEndDateMillis = scheduledEndDateMillis,
+    reminderEnabled = reminderEnabled,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    lines = lines.sortedWith(compareBy<CalculationLine> { it.sortOrder }.thenBy { it.createdAt })
+)
+
+fun CalculationBlockWithLines.toDomain(): CalculationBlock =
+    block.toDomain(lines.map { it.toDomain() })
+
+fun CalculationSheetWithBlocks.toDomain(): CalculationSheet = CalculationSheet(
+    id = sheet.id,
+    title = sheet.title,
+    description = sheet.description,
+    linkedPlanId = sheet.linkedPlanId,
+    createdAt = sheet.createdAt,
+    updatedAt = sheet.updatedAt,
+    blocks = blocks
+        .map { it.toDomain() }
+        .sortedWith(compareBy<CalculationBlock> { it.sortOrder }.thenBy { it.createdAt })
 )
 
