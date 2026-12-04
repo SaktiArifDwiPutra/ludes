@@ -193,5 +193,32 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            DefaultNotificationSourceSeeder.defaultSources().forEach { src ->
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `notification_sources`
+                    (`packageName`, `displayName`, `institutionName`, `isEnabled`, `isFormatVerified`, `defaultAccountId`, `updatedAt`)
+                    VALUES (?, ?, ?, ?, ?, NULL, ?)
+                    """.trimIndent(),
+                    arrayOf<Any>(
+                        src.packageName,
+                        src.displayName,
+                        src.institutionName,
+                        if (src.isEnabled) 1 else 0,
+                        if (src.isFormatVerified) 1 else 0,
+                        src.updatedAt
+                    )
+                )
+            }
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5
+    )
 }
