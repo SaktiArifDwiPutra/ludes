@@ -1,6 +1,6 @@
 # Database Design
 
-> **Status:** Milestone M3 implemented (`AppDatabase` v3 with `MIGRATION_1_2` and `MIGRATION_2_3`, schema exported under `app/schemas/`).
+> **Status:** Milestone M4 implemented (`AppDatabase` v4 with `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`; schema exported under `app/schemas/`).
 
 ## Core Principles
 
@@ -20,8 +20,9 @@
 6. `AccountOwnershipEntity` (`account_ownership_identifiers`, v2) — User-registered ownership identifiers (`institutionName`, `packageName`, `ownerName`, `accountIdentifier`, `maskedIdentifier`, `alias`, explicit `isVerified`, FK `CASCADE` -> `accounts.id`).
 7. `NotificationCandidateEntity` (`notification_review_candidates`, v2) — Isolated review queue keeping uncertain/unverified notifications separate from confirmed transactions and balances.
 8. `NotificationDedupEntity` (`notification_dedup_records`, v2) — SHA-256 fingerprints, reference numbers, Android notification keys, and cross-app `transferPairKey` timestamps.
+9. `CategoryRuleEntity` (`category_rules`, v4) — Local keyword/merchant auto-categorization rules with `priority`, optional `sourcePackage` / `transactionType`, `isEnabled`, and FK `CASCADE` -> `categories.id`.
 
-## Planned Entities (M4–M8)
+## Planned Entities (M5–M8)
 5. `CategoryRuleEntity` (M4) — Rule name, keyword/merchant pattern, optional source app, optional transaction type, target `categoryId`, priority, enabled flag.
 6. `NotificationSourceEntity` (M3) — Package name, display label, enabled/disabled toggle.
 7. `BudgetEntity` (M5/M6) — Category budget limits per period with optional account scope.
