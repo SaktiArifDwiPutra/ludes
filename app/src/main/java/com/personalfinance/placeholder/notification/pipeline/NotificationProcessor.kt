@@ -6,12 +6,15 @@ import com.personalfinance.placeholder.core.model.AppResult
 import com.personalfinance.placeholder.data.local.AppDatabase
 import com.personalfinance.placeholder.data.local.dao.AccountDao
 import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
+import com.personalfinance.placeholder.data.local.dao.CategoryDao
+import com.personalfinance.placeholder.data.local.dao.CategoryRuleDao
 import com.personalfinance.placeholder.data.local.dao.NotificationCandidateDao
 import com.personalfinance.placeholder.data.local.dao.NotificationDedupDao
 import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.entity.NotificationCandidateEntity
 import com.personalfinance.placeholder.data.local.entity.NotificationDedupEntity
 import com.personalfinance.placeholder.data.mapper.toDomain
+import com.personalfinance.placeholder.domain.categorization.CategoryRuleMatcher
 import com.personalfinance.placeholder.domain.model.AccountOwnershipIdentifier
 import com.personalfinance.placeholder.domain.model.CandidateStatus
 import com.personalfinance.placeholder.domain.model.NotificationClassification
@@ -52,8 +55,11 @@ class NotificationProcessor @Inject constructor(
     private val ownershipDao: AccountOwnershipDao,
     private val candidateDao: NotificationCandidateDao,
     private val dedupDao: NotificationDedupDao,
+    private val categoryDao: CategoryDao,
+    private val categoryRuleDao: CategoryRuleDao,
     private val parserRegistry: NotificationParserRegistry,
     private val ownershipMatcher: AccountOwnershipMatcher,
+    private val categoryRuleMatcher: CategoryRuleMatcher,
     private val deduplicator: NotificationDeduplicator,
     private val transactionRepository: TransactionRepository,
     private val clock: Clock
@@ -168,6 +174,21 @@ class NotificationProcessor @Inject constructor(
             }
         }
 
+        val suggestedCategoryId = if (parsedType != TransactionType.TRANSFER) {
+            val enabledRules = categoryRuleDao.getEnabledRules().map { it.toDomain() }
+            val activeCategories = categoryDao.getActiveCategories().map { it.toDomain() }
+            categoryRuleMatcher.match(
+                merchant = parsed.merchantOrCounterparty,
+                description = parsed.safeSummary,
+                sourcePackage = input.packageName,
+                transactionType = parsedType,
+                rules = enabledRules,
+                activeCategories = activeCategories
+            )?.targetCategoryId
+        } else {
+            null
+        }
+
         val canAutoCreateTransfer = parsed.classification == NotificationClassification.SUCCESSFUL &&
             parsedType == TransactionType.TRANSFER &&
             parsed.isFormatVerified &&
@@ -178,7 +199,7 @@ class NotificationProcessor @Inject constructor(
             sourceAccountId != destinationAccountId &&
             ownershipMatch.confidence == OwnershipConfidence.HIGH
 
-        if (canAutoCreateTransfer && parsedAmount != null && sourceAccountId != null && destinationAccountId != null) {
+        if (canAutoCreateTransfer) {
             val transferOutcome = database.withTransaction {
                 val res = transactionRepository.createTransfer(
                     fromAccountId = sourceAccountId,
@@ -221,13 +242,13 @@ class NotificationProcessor @Inject constructor(
             parsedAmount > 0L &&
             sourceAccountId != null
 
-        if (canAutoCreateSingle && parsedType != null && parsedAmount != null && sourceAccountId != null) {
+        if (canAutoCreateSingle) {
             val singleOutcome = database.withTransaction {
                 val res = transactionRepository.createIncomeOrExpense(
                     type = parsedType,
                     amount = parsedAmount,
                     accountId = sourceAccountId,
-                    categoryId = null,
+                    categoryId = suggestedCategoryId,
                     description = parsed.safeSummary,
                     merchant = parsed.merchantOrCounterparty,
                     occurredAt = occurredAt,
@@ -286,6 +307,7 @@ class NotificationProcessor @Inject constructor(
                 referenceNumber = parsed.referenceNumber,
                 suggestedSourceAccountId = sourceAccountId,
                 suggestedDestinationAccountId = destinationAccountId,
+                suggestedCategoryId = suggestedCategoryId,
                 ownershipConfidence = ownershipMatch.confidence,
                 ownershipReason = ownershipMatch.reason,
                 notificationPostedAt = input.postedAt,

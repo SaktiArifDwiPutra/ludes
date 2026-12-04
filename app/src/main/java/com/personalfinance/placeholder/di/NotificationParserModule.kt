@@ -6,6 +6,7 @@ import com.personalfinance.placeholder.notification.parser.parsers.DanaNotificat
 import com.personalfinance.placeholder.notification.parser.parsers.GoPayNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.OvoNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.SeaBankNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.ShopeePayNotificationParser
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -35,5 +36,9 @@ abstract class NotificationParserModule {
     @Binds
     @IntoSet
     abstract fun bindOvoParser(impl: OvoNotificationParser): NotificationParser
+
+    @Binds
+    @IntoSet
+    abstract fun bindShopeePayParser(impl: ShopeePayNotificationParser): NotificationParser
 }
 

@@ -96,3 +96,9 @@ class OvoNotificationParser @Inject constructor() : BaseEWalletNotificationParse
     override val supportedPackages: Set<String> = setOf("ovo.id")
 }
 
+class ShopeePayNotificationParser @Inject constructor() : BaseEWalletNotificationParser() {
+    override val parserId: String = "shopeepay"
+    override val institutionName: String = "ShopeePay"
+    override val supportedPackages: Set<String> = setOf("com.shopee.id", "com.shopeepay.id")
+}
+
