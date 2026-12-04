@@ -59,7 +59,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSectionHeader(title = "Application Info")
         ListItem(
             headlineContent = { Text("App version") },
-            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M1 Room & Domain)") }
+            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M2 Transactions & Transfers)") }
         )
         ListItem(
             headlineContent = { Text("Database schema version") },
