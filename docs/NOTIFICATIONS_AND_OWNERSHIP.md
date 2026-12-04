@@ -16,11 +16,12 @@
    - Classification outputs: `SUCCESSFUL`, `FAILED`, `PENDING`, `BALANCE`, `PROMOTION`, `UNKNOWN`.
    - Only verified `SUCCESSFUL` candidates may auto-create transactions; `FAILED`, `PENDING`, `PROMOTION`, and `BALANCE` never create income/expense transactions.
 
-## 2. Format Verification Status (Honesty Policy)
+## 2. Format Verification Status & Default Sources
 
-All initial parsers (`myBCA`, `BCA mobile`, `SeaBank`, `GoPay`, `DANA`, `OVO`) currently have `isFormatVerified = false` until tested against captured real-device notifications:
+All initial parsers (`myBCA`, `BCA mobile`, `SeaBank`, `GoPay`, `DANA`, `OVO`) start enabled for monitored detection once Android Notification Access is granted (and can be paused globally or per-app anytime), while remaining `isFormatVerified = false` until tested against captured real-device notifications:
 - Unverified formats **always route to the Review Queue** (`notification_review_candidates`) rather than silently modifying account balances.
-- Unrecognized text returns `UNKNOWN` and never invents amounts or merchants.
+- Outgoing spending phrases (e.g., `"Spent 10.000 at shoping"`) are classified as potential `EXPENSE` candidates, never assumed to be internal transfers.
+- Unrecognized non-OTP text returns `UNKNOWN` and still enters the Review Queue when coming from an enabled financial app; OTP/PIN/verification-code notifications are ignored and never stored.
 
 ## 3. Account Ownership Mapping
 

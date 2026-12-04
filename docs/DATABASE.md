@@ -1,6 +1,6 @@
 # Database Design
 
-> **Status:** Milestone M3 implemented (`AppDatabase` v2 with `MIGRATION_1_2`, schema exported under `app/schemas/`).
+> **Status:** Milestone M3 implemented (`AppDatabase` v3 with `MIGRATION_1_2` and `MIGRATION_2_3`, schema exported under `app/schemas/`).
 
 ## Core Principles
 
