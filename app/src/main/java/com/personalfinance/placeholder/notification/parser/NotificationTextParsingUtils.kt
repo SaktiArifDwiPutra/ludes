@@ -9,6 +9,20 @@ internal object NotificationTextParsingUtils {
         RegexOption.IGNORE_CASE
     )
 
+    private val contextualAmountRegex = Regex(
+        """(?:spent|paid|purchase|debited|debit|charged|bayar|pembayaran|sebesar|senilai|nominal|amount|total)\s+(?:(?:Rp|IDR)\s*)?([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{4,15})(?:,00)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val groupedIdrAmountRegex = Regex(
+        """\b([1-9][0-9]{0,2}(?:\.[0-9]{3})+)(?:,00)?\b"""
+    )
+
+    private val sensitiveAuthKeywords = listOf(
+        "otp", "kode verifikasi", "verification code", "kode keamanan", "security code",
+        "jangan berikan", "do not share", "pin", "password", "cvv"
+    )
+
     private val referenceRegex = Regex(
         """(?:ref|no\.?\s*ref|id\s*transaksi|trx\s*id|referensi)[:#\s-]*([A-Z0-9-]{4,32})""",
         RegexOption.IGNORE_CASE
@@ -51,8 +65,14 @@ internal object NotificationTextParsingUtils {
         "saldo saat ini"
     )
 
+    fun containsSensitiveAuthContent(combinedLower: String): Boolean =
+        sensitiveAuthKeywords.any { keyword ->
+            Regex("""\b${Regex.escape(keyword)}\b""").containsMatchIn(combinedLower)
+        }
+
     fun classifyNonSuccessOrNull(combinedLower: String): NotificationClassification? {
         return when {
+            containsSensitiveAuthContent(combinedLower) -> NotificationClassification.UNKNOWN
             failedKeywords.any { combinedLower.contains(it) } -> NotificationClassification.FAILED
             pendingKeywords.any { combinedLower.contains(it) } -> NotificationClassification.PENDING
             promoKeywords.any { combinedLower.contains(it) } -> NotificationClassification.PROMOTION
@@ -66,9 +86,17 @@ internal object NotificationTextParsingUtils {
 
     /**
      * Parses IDR whole rupiah amounts as [Long] without floating-point conversion.
+     * Supports currency-prefixed formats (`Rp 10.000`, `IDR 250.000`), contextual spending
+     * phrasing (`Spent 10.000`), and dot-grouped IDR integers (`10.000`).
      */
     fun extractPositiveIdrAmount(text: String): Long? {
-        val match = currencyRegex.find(text) ?: return null
+        if (containsSensitiveAuthContent(text.lowercase())) return null
+
+        val match = currencyRegex.find(text)
+            ?: contextualAmountRegex.find(text)
+            ?: groupedIdrAmountRegex.find(text)
+            ?: return null
+
         val rawDigits = match.groupValues[1]
             .replace(".", "")
             .replace(",", "")

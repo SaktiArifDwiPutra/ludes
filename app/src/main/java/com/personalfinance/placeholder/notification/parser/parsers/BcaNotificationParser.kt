@@ -41,8 +41,10 @@ class BcaNotificationParser @Inject constructor() : NotificationParser {
         }
 
         val amount = NotificationTextParsingUtils.extractPositiveIdrAmount(combined)
-        val hasSuccessMarker = listOf("berhasil", "sukses", "terkirim", "diterima", "pembayaran qris", "transaksi berhasil")
-            .any { lower.contains(it) }
+        val hasSuccessMarker = listOf(
+            "berhasil", "sukses", "terkirim", "diterima", "pembayaran qris", "transaksi berhasil",
+            "spent", "paid", "payment", "purchase", "debit", "debited", "charged", "success", "successful"
+        ).any { lower.contains(it) }
 
         if (!hasSuccessMarker || amount == null) {
             return ParsedNotificationResult(
@@ -55,10 +57,13 @@ class BcaNotificationParser @Inject constructor() : NotificationParser {
             )
         }
 
-        val isTransfer = lower.contains("transfer") || lower.contains("bi-fast") || lower.contains("bifast")
         val isIncoming = lower.contains("dana masuk") || lower.contains("transfer masuk") || lower.contains("diterima dari")
+        val isSpendingKeyword = listOf("spent", "paid", "purchase", "pembayaran", "qris", "debit", "debited", "charged")
+            .any { lower.contains(it) }
+        val isTransfer = !isIncoming && !isSpendingKeyword &&
+            (lower.contains("transfer") || lower.contains("bi-fast") || lower.contains("bifast"))
         val proposedType = when {
-            isTransfer && !isIncoming -> TransactionType.TRANSFER
+            isTransfer -> TransactionType.TRANSFER
             isIncoming -> TransactionType.INCOME
             else -> TransactionType.EXPENSE
         }
