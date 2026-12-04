@@ -35,6 +35,7 @@ data class NotificationCandidateEntity(
     val referenceNumber: String?,
     val suggestedSourceAccountId: String?,
     val suggestedDestinationAccountId: String?,
+    val suggestedCategoryId: String?,
     val ownershipConfidence: OwnershipConfidence,
     val ownershipReason: String?,
     val notificationPostedAt: Long,

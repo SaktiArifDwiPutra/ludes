@@ -142,5 +142,56 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `category_rules` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `pattern` TEXT NOT NULL,
+                    `sourcePackage` TEXT,
+                    `transactionType` TEXT,
+                    `targetCategoryId` TEXT NOT NULL,
+                    `priority` INTEGER NOT NULL,
+                    `isEnabled` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`targetCategoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_category_rules_targetCategoryId` ON `category_rules` (`targetCategoryId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_category_rules_isEnabled` ON `category_rules` (`isEnabled`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_category_rules_priority` ON `category_rules` (`priority`)")
+
+            db.execSQL("ALTER TABLE `notification_review_candidates` ADD COLUMN `suggestedCategoryId` TEXT")
+
+            DefaultCategoryRuleSeeder.defaultRules().forEach { rule ->
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `category_rules`
+                    (`id`, `name`, `pattern`, `sourcePackage`, `transactionType`, `targetCategoryId`, `priority`, `isEnabled`, `createdAt`, `updatedAt`)
+                    SELECT ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?
+                    WHERE EXISTS (SELECT 1 FROM `categories` WHERE `id` = ?)
+                    """.trimIndent(),
+                    arrayOf<Any>(
+                        rule.id,
+                        rule.name,
+                        rule.pattern,
+                        rule.transactionType?.name ?: "EXPENSE",
+                        rule.targetCategoryId,
+                        rule.priority,
+                        if (rule.isEnabled) 1 else 0,
+                        rule.createdAt,
+                        rule.updatedAt,
+                        rule.targetCategoryId
+                    )
+                )
+            }
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

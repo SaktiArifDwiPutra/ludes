@@ -10,7 +10,7 @@ import java.util.UUID
  */
 object DefaultCategorySeeder {
 
-    private fun stableUuid(key: String): String =
+    fun stableUuid(key: String): String =
         UUID.nameUUIDFromBytes("pfm_default_category:$key".toByteArray(Charsets.UTF_8)).toString()
 
     fun defaultCategories(): List<CategoryEntity> = listOf(
