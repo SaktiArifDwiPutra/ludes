@@ -265,6 +265,120 @@ class DatabaseMigrationTest {
             assertEquals(true, byPkg["com.gojek.gopay"]?.isEnabled)
             assertEquals(true, byPkg["com.shopeepay.id"]?.isEnabled)
             assertEquals(true, byPkg["com.shopee.id"]?.isEnabled)
+            assertTrue(migratedDb.financialPlanDao().observePrimaryPlans().first().isEmpty())
+
+            migratedDb.close()
+        } finally {
+            dbFile.delete()
+            File(dbFile.absolutePath + "-wal").delete()
+            File(dbFile.absolutePath + "-shm").delete()
+        }
+    }
+
+    @Test
+    fun `migration 5 to 6 creates planner tables without touching v5 data`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "migration_5_6_${System.nanoTime()}.db")
+
+        try {
+            val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `accounts` (
+                                `id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL,
+                                `openingBalance` INTEGER NOT NULL, `openingBalanceDate` INTEGER NOT NULL,
+                                `currency` TEXT NOT NULL, `isArchived` INTEGER NOT NULL,
+                                `balanceMode` TEXT NOT NULL, `manualBalance` INTEGER,
+                                `lastConfirmedAt` INTEGER, `createdAt` INTEGER NOT NULL,
+                                `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_type` ON `accounts` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_isArchived` ON `accounts` (`isArchived`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `categories` (
+                                `id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL,
+                                `iconKey` TEXT NOT NULL, `colorHex` INTEGER NOT NULL,
+                                `isArchived` INTEGER NOT NULL, `isDefault` INTEGER NOT NULL,
+                                `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_type` ON `categories` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_categories_isArchived` ON `categories` (`isArchived`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `transactions` (
+                                `id` TEXT NOT NULL, `type` TEXT NOT NULL, `amount` INTEGER NOT NULL,
+                                `description` TEXT NOT NULL, `merchant` TEXT, `occurredAt` INTEGER NOT NULL,
+                                `accountId` TEXT NOT NULL, `categoryId` TEXT, `source` TEXT NOT NULL,
+                                `sourcePackage` TEXT, `sourceFingerprint` TEXT, `note` TEXT,
+                                `reviewStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL,
+                                `updatedAt` INTEGER NOT NULL, `transferGroupId` TEXT,
+                                `transferDirection` TEXT, `linkedPlannedItemId` TEXT,
+                                PRIMARY KEY(`id`),
+                                FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                                FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_occurredAt` ON `transactions` (`occurredAt`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_accountId` ON `transactions` (`accountId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_categoryId` ON `transactions` (`categoryId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_type` ON `transactions` (`type`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_reviewStatus` ON `transactions` (`reviewStatus`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transferGroupId` ON `transactions` (`transferGroupId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_sourceFingerprint` ON `transactions` (`sourceFingerprint`)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `balance_adjustments` (
+                                `id` TEXT NOT NULL, `accountId` TEXT NOT NULL,
+                                `deltaAmount` INTEGER NOT NULL, `note` TEXT,
+                                `adjustedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL,
+                                PRIMARY KEY(`id`),
+                                FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_balance_adjustments_accountId` ON `balance_adjustments` (`accountId`)")
+                        db.execSQL("CREATE INDEX IF NOT EXISTS `index_balance_adjustments_adjustedAt` ON `balance_adjustments` (`adjustedAt`)")
+
+                        DatabaseMigrations.MIGRATION_1_2.migrate(db)
+                        DatabaseMigrations.MIGRATION_2_3.migrate(db)
+                        DatabaseMigrations.MIGRATION_3_4.migrate(db)
+                        DatabaseMigrations.MIGRATION_4_5.migrate(db)
+
+                        db.execSQL(
+                            """
+                            INSERT INTO `accounts` VALUES (
+                                'v5-acc-1', 'SeaBank', 'BANK', 3000000, 1000, 'IDR', 0, 'CALCULATED', NULL, 1000, 1000, 1000
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+
+            val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+            helper.writableDatabase.close()
+            helper.close()
+
+            val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(*DatabaseMigrations.ALL_MIGRATIONS)
+                .allowMainThreadQueries()
+                .build()
+
+            val accounts = migratedDb.accountDao().observeAccountBalances(includeArchived = true).first()
+            assertEquals(1, accounts.size)
+            assertEquals(3_000_000L, accounts.single().computedBalance)
+            assertTrue(migratedDb.financialPlanDao().observePrimaryPlans().first().isEmpty())
 
             migratedDb.close()
         } finally {
