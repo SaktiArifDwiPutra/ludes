@@ -24,7 +24,13 @@ import com.personalfinance.placeholder.notification.parser.NotificationParser
 import com.personalfinance.placeholder.notification.parser.NotificationParserRegistry
 import com.personalfinance.placeholder.notification.parser.ParsedNotificationResult
 import com.personalfinance.placeholder.notification.parser.parsers.BcaNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.BriNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.DanaNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.GoPayNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.MandiriNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.OvoNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.SeaBankNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.ShopeePayNotificationParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -129,13 +135,20 @@ class NotificationPipelineAndDedupTest {
     }
 
     private fun buildProcessor(verifiedTestParsers: Boolean = false): NotificationProcessor {
+        val baseParsers: Set<NotificationParser> = setOf(
+            BcaNotificationParser(),
+            SeaBankNotificationParser(),
+            MandiriNotificationParser(),
+            BriNotificationParser(),
+            GoPayNotificationParser(),
+            DanaNotificationParser(),
+            OvoNotificationParser(),
+            ShopeePayNotificationParser()
+        )
         val parsers: Set<NotificationParser> = if (verifiedTestParsers) {
-            setOf(
-                VerifiedWrapperParser(BcaNotificationParser()),
-                VerifiedWrapperParser(SeaBankNotificationParser())
-            )
+            baseParsers.map { VerifiedWrapperParser(it) }.toSet()
         } else {
-            setOf(BcaNotificationParser(), SeaBankNotificationParser())
+            baseParsers
         }
         return NotificationProcessor(
             database = db,
@@ -397,6 +410,73 @@ class NotificationPipelineAndDedupTest {
         assertTrue(confirmRes is AppResult.Success)
         assertTrue(notificationRepository.observePendingReviewCandidates().first().isEmpty())
         assertEquals(1_925_000L, accountRepository.observeAccountBalances(false).first().first { it.account.id == bcaAccountId }.computedBalance)
+    }
+
+    @Test
+    fun `external wallet to bank transfer never becomes internal transfer even with verified parser flag`() = runTest {
+        val goPayAccountId = (
+            accountRepository.createAccount("GoPay", AccountType.EWALLET, 600_000L, 1_000L, BalanceMode.CALCULATED)
+                as AppResult.Success
+            ).data.id
+        notificationRepository.setSourceEnabled("com.gojek.gopay", true)
+        notificationRepository.setSourceDefaultAccount("com.gojek.gopay", goPayAccountId)
+
+        val processor = buildProcessor(verifiedTestParsers = true)
+        val outcome = processor.process(
+            NotificationInput(
+                packageName = "com.gojek.gopay",
+                notificationKey = "gopay-ext-bri",
+                postedAt = 1_780_000_080_000L,
+                title = "Transfer Berhasil",
+                body = "Transfer GoPay ke BRI ****9911 a.n. Orang Lain sebesar Rp 150.000 berhasil"
+            )
+        )
+
+        // Because user does NOT own any BRI identifier, ownership confidence stays LOW -> queued safely, no auto-transfer
+        assertTrue(outcome is NotificationProcessOutcome.QueuedForReview)
+        assertTrue(transactionRepository.observeAllTransactions().first().isEmpty())
+        val goPayBalance = accountRepository.observeAccountBalances(false).first()
+            .first { it.account.id == goPayAccountId }.computedBalance
+        assertEquals(600_000L, goPayBalance)
+    }
+
+    @Test
+    fun `Livin by Mandiri and BRImo notifications route safely to review queue and deduplicate`() = runTest {
+        val processor = buildProcessor(verifiedTestParsers = false)
+
+        val mandiriOutcome = processor.process(
+            NotificationInput(
+                packageName = "id.bmri.livin",
+                notificationKey = "livin-1",
+                postedAt = 1_780_000_090_000L,
+                title = "Pembayaran Berhasil",
+                body = "Pembayaran QRIS di Alfamart Rp 55.000 berhasil. Ref: LIV123"
+            )
+        )
+        assertTrue(mandiriOutcome is NotificationProcessOutcome.QueuedForReview)
+
+        val brimoOutcome = processor.process(
+            NotificationInput(
+                packageName = "id.co.bri.brimo",
+                notificationKey = "brimo-1",
+                postedAt = 1_780_000_091_000L,
+                title = "Uang Masuk",
+                body = "Uang masuk sebesar Rp 250.000 dari Andi berhasil. Ref: BRI777"
+            )
+        )
+        assertTrue(brimoOutcome is NotificationProcessOutcome.QueuedForReview)
+
+        val duplicateBrimo = processor.process(
+            NotificationInput(
+                packageName = "id.co.bri.brimo",
+                notificationKey = "brimo-1",
+                postedAt = 1_780_000_092_000L,
+                title = "Uang Masuk",
+                body = "Uang masuk sebesar Rp 250.000 dari Andi berhasil. Ref: BRI777"
+            )
+        )
+        assertTrue(duplicateBrimo is NotificationProcessOutcome.DuplicateSkipped)
+        assertEquals(2, notificationRepository.observePendingReviewCandidates().first().size)
     }
 
     private class VerifiedWrapperParser(
