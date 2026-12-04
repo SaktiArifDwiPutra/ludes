@@ -1,6 +1,6 @@
 # Database Design
 
-> **Status:** Milestone M1 implemented (`AppDatabase` v1, schema exported under `app/schemas/`).
+> **Status:** Milestone M3 implemented (`AppDatabase` v2 with `MIGRATION_1_2`, schema exported under `app/schemas/`).
 
 ## Core Principles
 
@@ -16,8 +16,12 @@
 2. `CategoryEntity` (`categories`) — Deterministic starter UUIDs (15 Expense + 6 Income seeded on DB creation via `DefaultCategorySeeder`) plus custom UUIDs, `name`, `type` (`INCOME`, `EXPENSE`), `iconKey`, `colorHex`, `isArchived`, `isDefault`, `sortOrder`.
 3. `TransactionEntity` (`transactions`) — UUID `id`, `type` (`INCOME`, `EXPENSE`, `TRANSFER`), positive `amount` (`Long`), `description`, nullable `merchant`, `occurredAt`, `accountId` (FK `RESTRICT` -> `accounts.id`), nullable `categoryId` (FK `SET_NULL` -> `categories.id`), `source` (`MANUAL`, `NOTIFICATION`, `IMPORT`), nullable `sourcePackage`, nullable `sourceFingerprint`, nullable `note`, `reviewStatus` (`VERIFIED`, `NEEDS_REVIEW`, `DISMISSED`), `createdAt`, `updatedAt`, nullable `transferGroupId`, nullable `transferDirection` (`OUTGOING`, `INCOMING`), nullable `linkedPlannedItemId`. Transfers are persisted atomically as a linked pair (`OUTGOING` + `INCOMING`) sharing `transferGroupId`; an optional transfer fee is stored as a separate `EXPENSE` row sharing `transferGroupId` so fees appear in expense totals while principal transfers never do.
 4. `BalanceAdjustmentEntity` (`balance_adjustments`) — Explicit balance reconciliation deltas (`deltaAmount: Long`) for `HYBRID` accounts (FK `CASCADE` -> `accounts.id`), keeping historical transactions untouched.
+5. `NotificationSourceEntity` (`notification_sources`, v2) — Monitored app allowlist (`packageName`, `displayName`, `institutionName`, `isEnabled`, `isFormatVerified`, optional `defaultAccountId` FK `SET_NULL` -> `accounts.id`).
+6. `AccountOwnershipEntity` (`account_ownership_identifiers`, v2) — User-registered ownership identifiers (`institutionName`, `packageName`, `ownerName`, `accountIdentifier`, `maskedIdentifier`, `alias`, explicit `isVerified`, FK `CASCADE` -> `accounts.id`).
+7. `NotificationCandidateEntity` (`notification_review_candidates`, v2) — Isolated review queue keeping uncertain/unverified notifications separate from confirmed transactions and balances.
+8. `NotificationDedupEntity` (`notification_dedup_records`, v2) — SHA-256 fingerprints, reference numbers, Android notification keys, and cross-app `transferPairKey` timestamps.
 
-## Planned Entities (M3–M8)
+## Planned Entities (M4–M8)
 5. `CategoryRuleEntity` (M4) — Rule name, keyword/merchant pattern, optional source app, optional transaction type, target `categoryId`, priority, enabled flag.
 6. `NotificationSourceEntity` (M3) — Package name, display label, enabled/disabled toggle.
 7. `BudgetEntity` (M5/M6) — Category budget limits per period with optional account scope.
