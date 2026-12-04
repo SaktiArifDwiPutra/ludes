@@ -1,5 +1,6 @@
 package com.personalfinance.placeholder.notification.pipeline
 
+import android.util.Log
 import androidx.room.withTransaction
 import com.personalfinance.placeholder.core.model.AppResult
 import com.personalfinance.placeholder.data.local.AppDatabase
@@ -25,6 +26,7 @@ import com.personalfinance.placeholder.notification.dedup.NotificationDeduplicat
 import com.personalfinance.placeholder.notification.ownership.AccountOwnershipMatcher
 import com.personalfinance.placeholder.notification.parser.NotificationInput
 import com.personalfinance.placeholder.notification.parser.NotificationParserRegistry
+import com.personalfinance.placeholder.notification.parser.NotificationTextParsingUtils
 import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
@@ -62,15 +64,32 @@ class NotificationProcessor @Inject constructor(
         bypassGlobalToggle: Boolean = false
     ): NotificationProcessOutcome {
         if (!bypassGlobalToggle && !settingsStore.isEnabledSync()) {
+            Log.d(TAG, "Ignored pkg=${input.packageName}: global detection disabled")
             return NotificationProcessOutcome.DetectionDisabled
         }
 
         val sourceConfig = sourceDao.getByPackage(input.packageName)
         if (sourceConfig == null || !sourceConfig.isEnabled) {
+            Log.d(
+                TAG,
+                "Ignored pkg=${input.packageName}: sourceKnown=${sourceConfig != null}, enabled=${sourceConfig?.isEnabled == true}"
+            )
             return NotificationProcessOutcome.SourceNotMonitored
         }
 
+        val combinedLower = listOfNotNull(input.title, input.body, input.subText)
+            .joinToString(" ")
+            .lowercase()
+        if (NotificationTextParsingUtils.containsSensitiveAuthContent(combinedLower)) {
+            Log.d(TAG, "Ignored pkg=${input.packageName}: sensitive auth/OTP keyword guard")
+            return NotificationProcessOutcome.IgnoredNonTransaction(NotificationClassification.UNKNOWN)
+        }
+
         val parsed = parserRegistry.parse(input)
+        Log.d(
+            TAG,
+            "Parsed pkg=${input.packageName} parser=${parsed.parserId} class=${parsed.classification} type=${parsed.proposedType} hasAmount=${parsed.amount != null} verified=${parsed.isFormatVerified}"
+        )
 
         when (parsed.classification) {
             NotificationClassification.FAILED,
@@ -281,7 +300,15 @@ class NotificationProcessor @Inject constructor(
                 updatedAt = now
             )
         )
+        Log.d(
+            TAG,
+            "Queued review pkg=${input.packageName} class=${parsed.classification} type=${parsed.proposedType} ownership=${ownershipMatch.confidence}"
+        )
         return NotificationProcessOutcome.QueuedForReview(candidateId, reviewReason)
+    }
+
+    private companion object {
+        const val TAG = "LudesNotifPipeline"
     }
 
     private fun resolveSourceAccountId(

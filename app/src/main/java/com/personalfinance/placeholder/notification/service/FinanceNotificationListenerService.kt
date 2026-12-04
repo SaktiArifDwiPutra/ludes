@@ -3,6 +3,7 @@ package com.personalfinance.placeholder.notification.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import com.personalfinance.placeholder.notification.parser.NotificationInput
 import com.personalfinance.placeholder.notification.pipeline.NotificationProcessor
 import dagger.hilt.android.AndroidEntryPoint
@@ -26,15 +27,23 @@ class FinanceNotificationListenerService : NotificationListenerService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        Log.d(TAG, "Notification listener connected")
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        Log.d(TAG, "Notification listener disconnected")
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val statusBarNotification = sbn ?: return
         val pkg = statusBarNotification.packageName ?: return
         if (pkg == applicationContext.packageName) return
 
         val notification = statusBarNotification.notification ?: return
-        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
-            (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        ) {
+        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
             return
         }
 
@@ -43,9 +52,24 @@ class FinanceNotificationListenerService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.takeIf { line -> line.isNotBlank() } }
+            ?.joinToString(" ")
 
-        val effectiveBody = bigText?.takeIf { it.isNotBlank() } ?: text
-        if (title.isNullOrBlank() && effectiveBody.isNullOrBlank()) return
+        val effectiveBody = bigText?.takeIf { it.isNotBlank() }
+            ?: text?.takeIf { it.isNotBlank() }
+            ?: textLines?.takeIf { it.isNotBlank() }
+
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0 &&
+            effectiveBody.isNullOrBlank()
+        ) {
+            return
+        }
+
+        if (title.isNullOrBlank() && effectiveBody.isNullOrBlank()) {
+            Log.d(TAG, "Skipped empty notification from pkg=$pkg")
+            return
+        }
 
         val input = NotificationInput(
             packageName = pkg,
@@ -59,6 +83,9 @@ class FinanceNotificationListenerService : NotificationListenerService() {
         serviceScope.launch {
             runCatching {
                 notificationProcessor.process(input)
+            }.onFailure { throwable ->
+                // Log only non-sensitive metadata (never log title, body, amounts, or account IDs).
+                Log.w(TAG, "Failed processing notification from pkg=$pkg: ${throwable::class.java.simpleName}")
             }
         }
     }
@@ -72,5 +99,8 @@ class FinanceNotificationListenerService : NotificationListenerService() {
         super.onDestroy()
         serviceScope.cancel()
     }
-}
 
+    private companion object {
+        const val TAG = "LudesNotifPipeline"
+    }
+}
