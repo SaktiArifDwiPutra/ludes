@@ -4,8 +4,9 @@ import com.personalfinance.placeholder.data.local.entity.NotificationSourceEntit
 
 /**
  * Seeds candidate Indonesian financial notification sources.
- * All sources start disabled and marked `isFormatVerified = false` until real-device
- * notification formats are tested and explicitly enabled by the user.
+ * Sources start enabled (`isEnabled = true`) once Android Notification Access is granted,
+ * while remaining `isFormatVerified = false` so unverified formats route safely to the
+ * Review Queue rather than silently mutating balances.
  */
 object DefaultNotificationSourceSeeder {
 
@@ -14,7 +15,7 @@ object DefaultNotificationSourceSeeder {
             packageName = "com.bca.mybca.omni.android",
             displayName = "myBCA",
             institutionName = "BCA",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
@@ -23,7 +24,7 @@ object DefaultNotificationSourceSeeder {
             packageName = "com.bca",
             displayName = "BCA mobile",
             institutionName = "BCA",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
@@ -32,7 +33,7 @@ object DefaultNotificationSourceSeeder {
             packageName = "id.co.bankbkemobile.digitalbank",
             displayName = "SeaBank",
             institutionName = "SeaBank",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
@@ -41,7 +42,7 @@ object DefaultNotificationSourceSeeder {
             packageName = "com.gojek.app",
             displayName = "GoPay / Gojek",
             institutionName = "GoPay",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
@@ -50,7 +51,7 @@ object DefaultNotificationSourceSeeder {
             packageName = "id.dana",
             displayName = "DANA",
             institutionName = "DANA",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
@@ -59,11 +60,10 @@ object DefaultNotificationSourceSeeder {
             packageName = "ovo.id",
             displayName = "OVO",
             institutionName = "OVO",
-            isEnabled = false,
+            isEnabled = true,
             isFormatVerified = false,
             defaultAccountId = null,
             updatedAt = timestampMillis
         )
     )
 }
-

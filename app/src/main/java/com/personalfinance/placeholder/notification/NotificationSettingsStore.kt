@@ -16,10 +16,10 @@ class NotificationSettingsStore @Inject constructor(
     @ApplicationContext context: Context
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val _isDetectionEnabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
+    private val _isDetectionEnabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, true))
     val isDetectionEnabled: StateFlow<Boolean> = _isDetectionEnabled.asStateFlow()
 
-    fun isEnabledSync(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
+    fun isEnabledSync(): Boolean = prefs.getBoolean(KEY_ENABLED, true)
 
     fun setDetectionEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()

@@ -132,5 +132,15 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Enable seeded financial app sources when the user has not explicitly toggled them yet
+            // (seeded rows start with updatedAt = 0; user actions record a positive timestamp).
+            db.execSQL(
+                "UPDATE `notification_sources` SET `isEnabled` = 1 WHERE `updatedAt` = 0"
+            )
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
