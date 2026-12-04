@@ -16,6 +16,7 @@ import com.personalfinance.placeholder.domain.model.TransactionType
 import com.personalfinance.placeholder.domain.model.TransferDirection
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
+import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,6 +66,14 @@ data class TransferEditPayload(
     val note: String?
 )
 
+data class LearnRulePromptState(
+    val keyword: String,
+    val targetCategoryId: String,
+    val targetCategoryName: String,
+    val transactionType: TransactionType,
+    val sourcePackage: String?
+)
+
 data class TransactionsUiState(
     val dayGroups: List<TransactionDayGroup> = emptyList(),
     val totalMatchedCount: Int = 0,
@@ -77,7 +86,8 @@ data class TransactionsUiState(
     val allCategories: List<Category> = emptyList(),
     val isLoading: Boolean = true,
     val formErrorMessage: String? = null,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    val learnRulePrompt: LearnRulePromptState? = null
 )
 
 @HiltViewModel
@@ -85,6 +95,7 @@ class TransactionsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
+    private val categoryRuleRepository: CategoryRuleRepository,
     private val clock: Clock,
     private val zoneId: ZoneId
 ) : ViewModel() {
@@ -93,6 +104,7 @@ class TransactionsViewModel @Inject constructor(
     private val datePresetFlow = MutableStateFlow(DateRangePreset.ALL)
     private val formErrorFlow = MutableStateFlow<String?>(null)
     private val snackbarFlow = MutableStateFlow<String?>(null)
+    private val learnRulePromptFlow = MutableStateFlow<LearnRulePromptState?>(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val transactionsFlow = filterFlow.flatMapLatest { filter ->
@@ -106,13 +118,15 @@ class TransactionsViewModel @Inject constructor(
         accountsFlow,
         categoriesFlow,
         formErrorFlow,
-        snackbarFlow
-    ) { accountRows, categories, formError, snackbar ->
+        snackbarFlow,
+        learnRulePromptFlow
+    ) { accountRows, categories, formError, snackbar, learnPrompt ->
         ReferenceState(
             allAccounts = accountRows.map { it.account },
             allCategories = categories,
             formError = formError,
-            snackbar = snackbar
+            snackbar = snackbar,
+            learnRulePrompt = learnPrompt
         )
     }
 
@@ -161,7 +175,8 @@ class TransactionsViewModel @Inject constructor(
             allCategories = ref.allCategories,
             isLoading = false,
             formErrorMessage = ref.formError,
-            snackbarMessage = ref.snackbar
+            snackbarMessage = ref.snackbar,
+            learnRulePrompt = ref.learnRulePrompt
         )
     }.stateIn(
         scope = viewModelScope,
@@ -261,6 +276,7 @@ class TransactionsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            val previousTx = editingId?.let { transactionRepository.getTransactionById(it) }
             val result = if (editingId == null) {
                 transactionRepository.createIncomeOrExpense(
                     type = type,
@@ -289,6 +305,20 @@ class TransactionsViewModel @Inject constructor(
             when (result) {
                 is AppResult.Success -> {
                     formErrorFlow.value = null
+                    if (previousTx != null && previousTx.categoryId != categoryId && categoryId != null) {
+                        val keyword = merchant.trim().ifEmpty { description.trim() }
+                        val catName = uiState.value.allCategories
+                            .firstOrNull { it.id == categoryId }?.name ?: "Selected category"
+                        if (keyword.isNotEmpty()) {
+                            learnRulePromptFlow.value = LearnRulePromptState(
+                                keyword = keyword,
+                                targetCategoryId = categoryId,
+                                targetCategoryName = catName,
+                                transactionType = type,
+                                sourcePackage = previousTx.sourcePackage
+                            )
+                        }
+                    }
                     onSuccess()
                 }
                 is AppResult.Error -> {
@@ -425,11 +455,38 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    fun dismissLearnRulePrompt() {
+        learnRulePromptFlow.value = null
+    }
+
+    fun confirmLearnRuleFromCorrection(pattern: String) {
+        val prompt = learnRulePromptFlow.value ?: return
+        viewModelScope.launch {
+            when (
+                val res = categoryRuleRepository.upsertRuleFromCorrection(
+                    merchantOrKeyword = pattern,
+                    targetCategoryId = prompt.targetCategoryId,
+                    transactionType = prompt.transactionType,
+                    sourcePackage = prompt.sourcePackage
+                )
+            ) {
+                is AppResult.Success -> {
+                    learnRulePromptFlow.value = null
+                    snackbarFlow.value = "Saved future rule for \"${res.data.pattern}\"."
+                }
+                is AppResult.Error -> {
+                    snackbarFlow.value = res.message
+                }
+            }
+        }
+    }
+
     private data class ReferenceState(
         val allAccounts: List<Account>,
         val allCategories: List<Category>,
         val formError: String?,
-        val snackbar: String?
+        val snackbar: String?,
+        val learnRulePrompt: LearnRulePromptState?
     )
 }
 

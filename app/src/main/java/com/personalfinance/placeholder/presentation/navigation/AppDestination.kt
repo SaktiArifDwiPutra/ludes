@@ -41,6 +41,10 @@ sealed interface AppDestination {
     data object NotificationCenter : AppDestination {
         override val route: String = "notification_center"
     }
+
+    data object CategoriesAndRules : AppDestination {
+        override val route: String = "categories_rules"
+    }
 }
 
 data class TopLevelDestination(

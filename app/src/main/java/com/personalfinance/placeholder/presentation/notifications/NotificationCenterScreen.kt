@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -186,7 +187,7 @@ fun NotificationCenterScreen(
             incomeCategories = uiState.incomeCategories,
             expenseCategories = uiState.expenseCategories,
             onDismiss = { resolvingCandidate = null },
-            onConfirmSingle = { type, amountRaw, accountId, categoryId, desc, merchant, note ->
+            onConfirmSingle = { type, amountRaw, accountId, categoryId, desc, merchant, note, rememberRule ->
                 viewModel.confirmCandidateAsIncomeOrExpense(
                     candidate = candidate,
                     type = type,
@@ -196,6 +197,7 @@ fun NotificationCenterScreen(
                     description = desc,
                     merchant = merchant,
                     note = note,
+                    rememberRule = rememberRule,
                     onSuccess = { resolvingCandidate = null }
                 )
             },
@@ -444,7 +446,8 @@ private fun ResolveCandidateDialog(
         categoryId: String?,
         description: String,
         merchant: String,
-        note: String
+        note: String,
+        rememberRule: Boolean
     ) -> Unit,
     onConfirmTransfer: (
         fromAccountId: String?,
@@ -474,8 +477,9 @@ private fun ResolveCandidateDialog(
                 ?: accounts.firstOrNull { it.id != selectedAccountId }?.id
         )
     }
-    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedCategoryId by remember { mutableStateOf<String?>(candidate.suggestedCategoryId) }
     var feeRaw by remember { mutableStateOf("") }
+    var rememberRule by remember { mutableStateOf(false) }
 
     val categories = if (selectedType == TransactionType.INCOME) incomeCategories else expenseCategories
     val typeOptions = listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
@@ -589,6 +593,26 @@ private fun ResolveCandidateDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                val ruleKeyword = merchant.trim().ifEmpty { description.trim() }
+                if (selectedType != TransactionType.TRANSFER &&
+                    selectedCategoryId != null &&
+                    ruleKeyword.isNotEmpty()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = rememberRule,
+                            onCheckedChange = { rememberRule = it }
+                        )
+                        Text(
+                            text = "Remember rule for future \"$ruleKeyword\" transactions",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -614,7 +638,8 @@ private fun ResolveCandidateDialog(
                             selectedCategoryId,
                             description,
                             merchant,
-                            note
+                            note,
+                            rememberRule
                         )
                     }
                 }

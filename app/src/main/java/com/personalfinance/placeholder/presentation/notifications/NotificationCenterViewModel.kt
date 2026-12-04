@@ -12,6 +12,7 @@ import com.personalfinance.placeholder.domain.model.NotificationSourceConfig
 import com.personalfinance.placeholder.domain.model.TransactionType
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
+import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.NotificationRepository
 import com.personalfinance.placeholder.notification.NotificationSettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,6 +41,7 @@ class NotificationCenterViewModel @Inject constructor(
     private val notificationRepository: NotificationRepository,
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
+    private val categoryRuleRepository: CategoryRuleRepository,
     private val settingsStore: NotificationSettingsStore
 ) : ViewModel() {
 
@@ -115,6 +117,7 @@ class NotificationCenterViewModel @Inject constructor(
         description: String,
         merchant: String,
         note: String,
+        rememberRule: Boolean = false,
         onSuccess: () -> Unit
     ) {
         val amount = IdrFormatter.parseWholeRupiah(amountRaw)
@@ -145,6 +148,15 @@ class NotificationCenterViewModel @Inject constructor(
             )
             when (result) {
                 is AppResult.Success -> {
+                    val ruleKeyword = merchant.trim().ifEmpty { description.trim() }
+                    if (rememberRule && categoryId != null && ruleKeyword.isNotEmpty()) {
+                        categoryRuleRepository.upsertRuleFromCorrection(
+                            merchantOrKeyword = ruleKeyword,
+                            targetCategoryId = categoryId,
+                            transactionType = type,
+                            sourcePackage = candidate.sourcePackage
+                        )
+                    }
                     snackbarFlow.value = "Confirmed and saved to transactions."
                     onSuccess()
                 }

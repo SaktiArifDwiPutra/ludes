@@ -21,7 +21,8 @@ import com.personalfinance.placeholder.data.local.AppDatabase
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
-    onOpenNotificationCenter: () -> Unit = {}
+    onOpenNotificationCenter: () -> Unit = {},
+    onOpenCategoriesAndRules: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -47,15 +48,16 @@ fun SettingsScreen(
                 Text("Configure notification access, monitored financial apps, and confirm pending candidates.")
             }
         )
+        ListItem(
+            modifier = Modifier.clickable(onClick = onOpenCategoriesAndRules),
+            headlineContent = { Text("Categories & auto-categorization rules") },
+            supportingContent = {
+                Text("Add, edit, or archive categories and manage local keyword/merchant rules.")
+            }
+        )
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
         SettingsSectionHeader(title = "Upcoming Controls")
-        ListItem(
-            headlineContent = { Text("Categories & rules") },
-            supportingContent = {
-                Text("Custom categories and local auto-categorization rules will be managed in M4.")
-            }
-        )
         ListItem(
             headlineContent = { Text("Backup & restore") },
             supportingContent = {
@@ -67,7 +69,7 @@ fun SettingsScreen(
         SettingsSectionHeader(title = "Application Info")
         ListItem(
             headlineContent = { Text("App version") },
-            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M3 Notifications & Ownership)") }
+            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M4 Parsers & Categorization)") }
         )
         ListItem(
             headlineContent = { Text("Database schema version") },

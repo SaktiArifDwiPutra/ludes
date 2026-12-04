@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.personalfinance.placeholder.R
+import com.personalfinance.placeholder.presentation.categories.CategoriesAndRulesScreen
 import com.personalfinance.placeholder.presentation.notifications.NotificationCenterScreen
 import com.personalfinance.placeholder.presentation.screens.AccountsScreen
 import com.personalfinance.placeholder.presentation.screens.AnalyticsScreen
@@ -44,7 +45,8 @@ fun FinanceAppScaffold(
     val currentDestination = navBackStackEntry?.destination
     val currentRoute = currentDestination?.route
     val isSecondaryRoute = currentRoute == AppDestination.Settings.route ||
-        currentRoute == AppDestination.NotificationCenter.route
+        currentRoute == AppDestination.NotificationCenter.route ||
+        currentRoute == AppDestination.CategoriesAndRules.route
 
     val topBarTitle = when (currentRoute) {
         AppDestination.Home.route -> stringResource(R.string.nav_home)
@@ -54,6 +56,7 @@ fun FinanceAppScaffold(
         AppDestination.Planner.route -> stringResource(R.string.nav_planner)
         AppDestination.Settings.route -> stringResource(R.string.nav_settings)
         AppDestination.NotificationCenter.route -> stringResource(R.string.nav_notification_center)
+        AppDestination.CategoriesAndRules.route -> stringResource(R.string.nav_categories_rules)
         else -> stringResource(R.string.app_name)
     }
 
@@ -158,11 +161,19 @@ fun FinanceAppScaffold(
                         navController.navigate(AppDestination.NotificationCenter.route) {
                             launchSingleTop = true
                         }
+                    },
+                    onOpenCategoriesAndRules = {
+                        navController.navigate(AppDestination.CategoriesAndRules.route) {
+                            launchSingleTop = true
+                        }
                     }
                 )
             }
             composable(AppDestination.NotificationCenter.route) {
                 NotificationCenterScreen()
+            }
+            composable(AppDestination.CategoriesAndRules.route) {
+                CategoriesAndRulesScreen()
             }
         }
     }

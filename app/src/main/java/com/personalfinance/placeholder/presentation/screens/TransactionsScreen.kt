@@ -293,6 +293,39 @@ fun TransactionsScreen(
             }
         )
     }
+
+    uiState.learnRulePrompt?.let { prompt ->
+        var rulePattern by remember(prompt) { mutableStateOf(prompt.keyword) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissLearnRulePrompt,
+            title = { Text("Apply to future transactions?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "You changed this transaction's category to \"${prompt.targetCategoryName}\". Create a rule for future matching transactions? Past transactions will not be altered.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = rulePattern,
+                        onValueChange = { rulePattern = it },
+                        label = { Text("Merchant or keyword pattern") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmLearnRuleFromCorrection(rulePattern) }) {
+                    Text("Create rule")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissLearnRulePrompt) {
+                    Text("This transaction only")
+                }
+            }
+        )
+    }
 }
 
 @Composable
