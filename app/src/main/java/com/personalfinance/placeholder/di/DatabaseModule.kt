@@ -1,0 +1,98 @@
+package com.personalfinance.placeholder.di
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.personalfinance.placeholder.data.local.AppDatabase
+import com.personalfinance.placeholder.data.local.DatabaseMigrations
+import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
+import com.personalfinance.placeholder.data.local.dao.AccountDao
+import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
+import com.personalfinance.placeholder.data.local.dao.CategoryDao
+import com.personalfinance.placeholder.data.local.dao.TransactionDao
+import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
+import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
+import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
+import com.personalfinance.placeholder.domain.repository.AccountRepository
+import com.personalfinance.placeholder.domain.repository.CategoryRepository
+import com.personalfinance.placeholder.domain.repository.TransactionRepository
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase {
+        return Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            AppDatabase.DATABASE_NAME
+        )
+            .addMigrations(*DatabaseMigrations.ALL_MIGRATIONS)
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    super.onCreate(db)
+                    seedDefaultCategories(db)
+                }
+            })
+            .build()
+    }
+
+    private fun seedDefaultCategories(db: SupportSQLiteDatabase) {
+        DefaultCategorySeeder.defaultCategories().forEach { category ->
+            val values = ContentValues().apply {
+                put("id", category.id)
+                put("name", category.name)
+                put("type", category.type.name)
+                put("iconKey", category.iconKey)
+                put("colorHex", category.colorHex)
+                put("isArchived", if (category.isArchived) 1 else 0)
+                put("isDefault", if (category.isDefault) 1 else 0)
+                put("sortOrder", category.sortOrder)
+            }
+            db.insert("categories", SQLiteDatabase.CONFLICT_IGNORE, values)
+        }
+    }
+
+    @Provides
+    fun provideAccountDao(database: AppDatabase): AccountDao = database.accountDao()
+
+    @Provides
+    fun provideCategoryDao(database: AppDatabase): CategoryDao = database.categoryDao()
+
+    @Provides
+    fun provideTransactionDao(database: AppDatabase): TransactionDao = database.transactionDao()
+
+    @Provides
+    fun provideBalanceAdjustmentDao(database: AppDatabase): BalanceAdjustmentDao =
+        database.balanceAdjustmentDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindAccountRepository(impl: AccountRepositoryImpl): AccountRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCategoryRepository(impl: CategoryRepositoryImpl): CategoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRepository(impl: TransactionRepositoryImpl): TransactionRepository
+}
+
