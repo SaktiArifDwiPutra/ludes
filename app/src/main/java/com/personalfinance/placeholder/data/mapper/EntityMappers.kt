@@ -5,6 +5,7 @@ import com.personalfinance.placeholder.data.local.entity.AccountEntity
 import com.personalfinance.placeholder.data.local.entity.AccountOwnershipEntity
 import com.personalfinance.placeholder.data.local.entity.BalanceAdjustmentEntity
 import com.personalfinance.placeholder.data.local.entity.CategoryEntity
+import com.personalfinance.placeholder.data.local.entity.CategoryRuleEntity
 import com.personalfinance.placeholder.data.local.entity.NotificationCandidateEntity
 import com.personalfinance.placeholder.data.local.entity.NotificationSourceEntity
 import com.personalfinance.placeholder.data.local.entity.TransactionEntity
@@ -13,6 +14,7 @@ import com.personalfinance.placeholder.domain.model.AccountOwnershipIdentifier
 import com.personalfinance.placeholder.domain.model.AccountWithBalance
 import com.personalfinance.placeholder.domain.model.BalanceAdjustment
 import com.personalfinance.placeholder.domain.model.Category
+import com.personalfinance.placeholder.domain.model.CategoryRule
 import com.personalfinance.placeholder.domain.model.NotificationReviewCandidate
 import com.personalfinance.placeholder.domain.model.NotificationSourceConfig
 import com.personalfinance.placeholder.domain.model.Transaction
@@ -119,6 +121,7 @@ fun NotificationCandidateEntity.toDomain(): NotificationReviewCandidate = Notifi
     referenceNumber = referenceNumber,
     suggestedSourceAccountId = suggestedSourceAccountId,
     suggestedDestinationAccountId = suggestedDestinationAccountId,
+    suggestedCategoryId = suggestedCategoryId,
     ownershipConfidence = ownershipConfidence,
     ownershipReason = ownershipReason,
     notificationPostedAt = notificationPostedAt,
@@ -129,6 +132,19 @@ fun NotificationCandidateEntity.toDomain(): NotificationReviewCandidate = Notifi
     linkedTransactionId = linkedTransactionId,
     linkedTransferGroupId = linkedTransferGroupId,
     reviewReason = reviewReason,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun CategoryRuleEntity.toDomain(): CategoryRule = CategoryRule(
+    id = id,
+    name = name,
+    pattern = pattern,
+    sourcePackage = sourcePackage,
+    transactionType = transactionType,
+    targetCategoryId = targetCategoryId,
+    priority = priority,
+    isEnabled = isEnabled,
     createdAt = createdAt,
     updatedAt = updatedAt
 )

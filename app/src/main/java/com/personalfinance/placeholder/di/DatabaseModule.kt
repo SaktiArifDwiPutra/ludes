@@ -8,22 +8,26 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.personalfinance.placeholder.data.local.AppDatabase
 import com.personalfinance.placeholder.data.local.DatabaseMigrations
+import com.personalfinance.placeholder.data.local.DefaultCategoryRuleSeeder
 import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
 import com.personalfinance.placeholder.data.local.DefaultNotificationSourceSeeder
 import com.personalfinance.placeholder.data.local.dao.AccountDao
 import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
 import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
 import com.personalfinance.placeholder.data.local.dao.CategoryDao
+import com.personalfinance.placeholder.data.local.dao.CategoryRuleDao
 import com.personalfinance.placeholder.data.local.dao.NotificationCandidateDao
 import com.personalfinance.placeholder.data.local.dao.NotificationDedupDao
 import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
+import com.personalfinance.placeholder.data.repository.CategoryRuleRepositoryImpl
 import com.personalfinance.placeholder.data.repository.NotificationRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
+import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.NotificationRepository
 import com.personalfinance.placeholder.domain.repository.TransactionRepository
 import dagger.Binds
@@ -51,6 +55,7 @@ object DatabaseModule {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
                     seedDefaultCategories(db)
+                    seedDefaultCategoryRules(db)
                     seedDefaultNotificationSources(db)
                 }
             })
@@ -70,6 +75,24 @@ object DatabaseModule {
                 put("sortOrder", category.sortOrder)
             }
             db.insert("categories", SQLiteDatabase.CONFLICT_IGNORE, values)
+        }
+    }
+
+    private fun seedDefaultCategoryRules(db: SupportSQLiteDatabase) {
+        DefaultCategoryRuleSeeder.defaultRules().forEach { rule ->
+            val values = ContentValues().apply {
+                put("id", rule.id)
+                put("name", rule.name)
+                put("pattern", rule.pattern)
+                if (rule.sourcePackage != null) put("sourcePackage", rule.sourcePackage) else putNull("sourcePackage")
+                if (rule.transactionType != null) put("transactionType", rule.transactionType.name) else putNull("transactionType")
+                put("targetCategoryId", rule.targetCategoryId)
+                put("priority", rule.priority)
+                put("isEnabled", if (rule.isEnabled) 1 else 0)
+                put("createdAt", rule.createdAt)
+                put("updatedAt", rule.updatedAt)
+            }
+            db.insert("category_rules", SQLiteDatabase.CONFLICT_IGNORE, values)
         }
     }
 
@@ -93,6 +116,9 @@ object DatabaseModule {
 
     @Provides
     fun provideCategoryDao(database: AppDatabase): CategoryDao = database.categoryDao()
+
+    @Provides
+    fun provideCategoryRuleDao(database: AppDatabase): CategoryRuleDao = database.categoryRuleDao()
 
     @Provides
     fun provideTransactionDao(database: AppDatabase): TransactionDao = database.transactionDao()
@@ -129,6 +155,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindCategoryRepository(impl: CategoryRepositoryImpl): CategoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCategoryRuleRepository(impl: CategoryRuleRepositoryImpl): CategoryRuleRepository
 
     @Binds
     @Singleton
