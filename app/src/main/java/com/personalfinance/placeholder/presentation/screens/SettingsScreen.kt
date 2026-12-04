@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.personalfinance.placeholder.BuildConfig
+import com.personalfinance.placeholder.data.local.AppDatabase
 
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier) {
@@ -58,7 +59,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         SettingsSectionHeader(title = "Application Info")
         ListItem(
             headlineContent = { Text("App version") },
-            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M0 Foundation)") }
+            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M1 Room & Domain)") }
+        )
+        ListItem(
+            headlineContent = { Text("Database schema version") },
+            supportingContent = { Text("Room SQLite v${AppDatabase.DATABASE_VERSION} (non-destructive migrations)") }
         )
         ListItem(
             headlineContent = { Text("Placeholder package ID") },
