@@ -132,6 +132,9 @@ class DatabaseMigrationTest {
             assertTrue(sources.isNotEmpty())
             assertTrue(sources.all { it.isEnabled && !it.isFormatVerified })
 
+            val rules = migratedDb.categoryRuleDao().observeAll().first()
+            assertEquals(0, rules.size) // v1 manually created DB had no seeded categories, so WHERE EXISTS skipped gracefully
+
             migratedDb.close()
         } finally {
             dbFile.delete()

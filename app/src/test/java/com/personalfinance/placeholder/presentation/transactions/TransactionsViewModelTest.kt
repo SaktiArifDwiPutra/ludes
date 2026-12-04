@@ -8,6 +8,7 @@ import com.personalfinance.placeholder.data.local.AppDatabase
 import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
+import com.personalfinance.placeholder.data.repository.CategoryRuleRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.model.AccountType
 import com.personalfinance.placeholder.domain.model.BalanceMode
@@ -64,6 +65,12 @@ class TransactionsViewModelTest {
             clock = fixedClock
         )
         categoryRepository = CategoryRepositoryImpl(db.categoryDao())
+        val categoryRuleRepository = CategoryRuleRepositoryImpl(
+            database = db,
+            categoryRuleDao = db.categoryRuleDao(),
+            categoryDao = db.categoryDao(),
+            clock = fixedClock
+        )
         transactionRepository = TransactionRepositoryImpl(
             database = db,
             transactionDao = db.transactionDao(),
@@ -75,6 +82,7 @@ class TransactionsViewModelTest {
             transactionRepository = transactionRepository,
             accountRepository = accountRepository,
             categoryRepository = categoryRepository,
+            categoryRuleRepository = categoryRuleRepository,
             clock = fixedClock,
             zoneId = jakartaZone
         )

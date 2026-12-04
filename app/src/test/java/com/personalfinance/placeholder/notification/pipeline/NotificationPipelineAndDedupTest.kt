@@ -5,11 +5,13 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.personalfinance.placeholder.core.model.AppResult
 import com.personalfinance.placeholder.data.local.AppDatabase
+import com.personalfinance.placeholder.data.local.DefaultCategoryRuleSeeder
 import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
 import com.personalfinance.placeholder.data.local.DefaultNotificationSourceSeeder
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
 import com.personalfinance.placeholder.data.repository.NotificationRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
+import com.personalfinance.placeholder.domain.categorization.CategoryRuleMatcher
 import com.personalfinance.placeholder.domain.model.AccountType
 import com.personalfinance.placeholder.domain.model.BalanceMode
 import com.personalfinance.placeholder.domain.model.NotificationClassification
@@ -143,8 +145,11 @@ class NotificationPipelineAndDedupTest {
             ownershipDao = db.accountOwnershipDao(),
             candidateDao = db.notificationCandidateDao(),
             dedupDao = db.notificationDedupDao(),
+            categoryDao = db.categoryDao(),
+            categoryRuleDao = db.categoryRuleDao(),
             parserRegistry = NotificationParserRegistry(parsers),
             ownershipMatcher = AccountOwnershipMatcher(),
+            categoryRuleMatcher = CategoryRuleMatcher(),
             deduplicator = NotificationDeduplicator(
                 dedupDao = db.notificationDedupDao(),
                 candidateDao = db.notificationCandidateDao(),

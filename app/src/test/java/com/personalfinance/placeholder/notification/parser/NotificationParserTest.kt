@@ -7,6 +7,7 @@ import com.personalfinance.placeholder.notification.parser.parsers.DanaNotificat
 import com.personalfinance.placeholder.notification.parser.parsers.GoPayNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.OvoNotificationParser
 import com.personalfinance.placeholder.notification.parser.parsers.SeaBankNotificationParser
+import com.personalfinance.placeholder.notification.parser.parsers.ShopeePayNotificationParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,7 +20,8 @@ class NotificationParserTest {
             SeaBankNotificationParser(),
             GoPayNotificationParser(),
             DanaNotificationParser(),
-            OvoNotificationParser()
+            OvoNotificationParser(),
+            ShopeePayNotificationParser()
         )
     )
 
