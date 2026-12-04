@@ -12,6 +12,7 @@ bin/
 gen/
 out/
 release/
+.kotlin
 
 # Gradle files
 .gradle/
@@ -67,3 +68,4 @@ Thumbs.db
 
 # Instructions
 PROJECT_BRIEF_EN.md
+.gitignore
