@@ -3,7 +3,10 @@ package com.personalfinance.placeholder.data.local
 import androidx.room.TypeConverter
 import com.personalfinance.placeholder.domain.model.AccountType
 import com.personalfinance.placeholder.domain.model.BalanceMode
+import com.personalfinance.placeholder.domain.model.CandidateStatus
 import com.personalfinance.placeholder.domain.model.CategoryType
+import com.personalfinance.placeholder.domain.model.NotificationClassification
+import com.personalfinance.placeholder.domain.model.OwnershipConfidence
 import com.personalfinance.placeholder.domain.model.ReviewStatus
 import com.personalfinance.placeholder.domain.model.TransactionSource
 import com.personalfinance.placeholder.domain.model.TransactionType
@@ -53,5 +56,25 @@ class Converters {
 
     @TypeConverter
     fun toReviewStatus(value: String): ReviewStatus = ReviewStatus.valueOf(value)
+
+    @TypeConverter
+    fun fromNotificationClassification(value: NotificationClassification): String = value.name
+
+    @TypeConverter
+    fun toNotificationClassification(value: String): NotificationClassification =
+        NotificationClassification.valueOf(value)
+
+    @TypeConverter
+    fun fromOwnershipConfidence(value: OwnershipConfidence): String = value.name
+
+    @TypeConverter
+    fun toOwnershipConfidence(value: String): OwnershipConfidence =
+        OwnershipConfidence.valueOf(value)
+
+    @TypeConverter
+    fun fromCandidateStatus(value: CandidateStatus): String = value.name
+
+    @TypeConverter
+    fun toCandidateStatus(value: String): CandidateStatus = CandidateStatus.valueOf(value)
 }
 
