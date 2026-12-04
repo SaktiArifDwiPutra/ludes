@@ -4,6 +4,7 @@ import com.personalfinance.placeholder.core.model.AppResult
 import com.personalfinance.placeholder.domain.model.ReviewStatus
 import com.personalfinance.placeholder.domain.model.Transaction
 import com.personalfinance.placeholder.domain.model.TransactionFilter
+import com.personalfinance.placeholder.domain.model.TransactionSource
 import com.personalfinance.placeholder.domain.model.TransactionType
 import kotlinx.coroutines.flow.Flow
 
@@ -22,7 +23,10 @@ interface TransactionRepository {
         description: String,
         merchant: String?,
         occurredAt: Long,
-        note: String?
+        note: String?,
+        source: TransactionSource = TransactionSource.MANUAL,
+        sourcePackage: String? = null,
+        sourceFingerprint: String? = null
     ): AppResult<Transaction>
 
     suspend fun updateIncomeOrExpense(
@@ -45,7 +49,10 @@ interface TransactionRepository {
         feeCategoryId: String?,
         description: String,
         occurredAt: Long,
-        note: String?
+        note: String?,
+        source: TransactionSource = TransactionSource.MANUAL,
+        sourcePackage: String? = null,
+        sourceFingerprint: String? = null
     ): AppResult<String>
 
     suspend fun updateTransfer(
