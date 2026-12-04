@@ -215,10 +215,72 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `financial_plans` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `periodYear` INTEGER NOT NULL,
+                    `periodMonth` INTEGER NOT NULL,
+                    `startDateMillis` INTEGER NOT NULL,
+                    `endDateMillis` INTEGER NOT NULL,
+                    `startingFunds` INTEGER NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `isPrimary` INTEGER NOT NULL,
+                    `parentPlanId` TEXT,
+                    `livingBudgetAmount` INTEGER NOT NULL,
+                    `emergencyReserveAmount` INTEGER NOT NULL,
+                    `rolloverEnabled` INTEGER NOT NULL,
+                    `rolloverAmount` INTEGER NOT NULL,
+                    `livingBudgetCategoryIdsCsv` TEXT NOT NULL,
+                    `note` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_plans_periodYear_periodMonth` ON `financial_plans` (`periodYear`, `periodMonth`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_plans_status` ON `financial_plans` (`status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_plans_isPrimary` ON `financial_plans` (`isPrimary`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `planned_items` (
+                    `id` TEXT NOT NULL,
+                    `planId` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `amount` INTEGER NOT NULL,
+                    `dueDateMillis` INTEGER NOT NULL,
+                    `categoryId` TEXT,
+                    `sourceOrPayee` TEXT,
+                    `priority` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `linkedTransactionId` TEXT,
+                    `note` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`planId`) REFERENCES `financial_plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_items_planId` ON `planned_items` (`planId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_items_dueDateMillis` ON `planned_items` (`dueDateMillis`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_items_kind` ON `planned_items` (`kind`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_items_categoryId` ON `planned_items` (`categoryId`)")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
         MIGRATION_3_4,
-        MIGRATION_4_5
+        MIGRATION_4_5,
+        MIGRATION_5_6
     )
 }

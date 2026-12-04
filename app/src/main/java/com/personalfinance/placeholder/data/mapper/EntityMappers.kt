@@ -6,8 +6,10 @@ import com.personalfinance.placeholder.data.local.entity.AccountOwnershipEntity
 import com.personalfinance.placeholder.data.local.entity.BalanceAdjustmentEntity
 import com.personalfinance.placeholder.data.local.entity.CategoryEntity
 import com.personalfinance.placeholder.data.local.entity.CategoryRuleEntity
+import com.personalfinance.placeholder.data.local.entity.FinancialPlanEntity
 import com.personalfinance.placeholder.data.local.entity.NotificationCandidateEntity
 import com.personalfinance.placeholder.data.local.entity.NotificationSourceEntity
+import com.personalfinance.placeholder.data.local.entity.PlannedItemEntity
 import com.personalfinance.placeholder.data.local.entity.TransactionEntity
 import com.personalfinance.placeholder.domain.model.Account
 import com.personalfinance.placeholder.domain.model.AccountOwnershipIdentifier
@@ -15,8 +17,10 @@ import com.personalfinance.placeholder.domain.model.AccountWithBalance
 import com.personalfinance.placeholder.domain.model.BalanceAdjustment
 import com.personalfinance.placeholder.domain.model.Category
 import com.personalfinance.placeholder.domain.model.CategoryRule
+import com.personalfinance.placeholder.domain.model.FinancialPlan
 import com.personalfinance.placeholder.domain.model.NotificationReviewCandidate
 import com.personalfinance.placeholder.domain.model.NotificationSourceConfig
+import com.personalfinance.placeholder.domain.model.PlannedItem
 import com.personalfinance.placeholder.domain.model.Transaction
 
 fun AccountEntity.toDomain(): Account = Account(
@@ -168,5 +172,61 @@ fun Transaction.toEntity(): TransactionEntity = TransactionEntity(
     transferGroupId = transferGroupId,
     transferDirection = transferDirection,
     linkedPlannedItemId = linkedPlannedItemId
+)
+
+fun encodeCsvCategoryIds(categoryIds: Set<String>): String =
+    categoryIds.asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .sorted()
+        .joinToString(",")
+
+fun decodeCsvCategoryIds(csv: String): Set<String> =
+    if (csv.isBlank()) {
+        emptySet()
+    } else {
+        csv.split(",")
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+fun FinancialPlanEntity.toDomain(): FinancialPlan = FinancialPlan(
+    id = id,
+    name = name,
+    periodYear = periodYear,
+    periodMonth = periodMonth,
+    startDateMillis = startDateMillis,
+    endDateMillis = endDateMillis,
+    startingFunds = startingFunds,
+    status = status,
+    isPrimary = isPrimary,
+    livingBudgetAmount = livingBudgetAmount,
+    emergencyReserveAmount = emergencyReserveAmount,
+    rolloverEnabled = rolloverEnabled,
+    rolloverAmount = rolloverAmount,
+    livingBudgetCategoryIds = decodeCsvCategoryIds(livingBudgetCategoryIdsCsv),
+    note = note,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun PlannedItemEntity.toDomain(): PlannedItem = PlannedItem(
+    id = id,
+    planId = planId,
+    kind = kind,
+    name = name,
+    amount = amount,
+    dueDateMillis = dueDateMillis,
+    categoryId = categoryId,
+    sourceOrPayee = sourceOrPayee,
+    priority = priority,
+    status = status,
+    linkedTransactionId = linkedTransactionId,
+    note = note,
+    createdAt = createdAt,
+    updatedAt = updatedAt
 )
 

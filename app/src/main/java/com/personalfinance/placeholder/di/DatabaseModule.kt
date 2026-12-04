@@ -16,19 +16,23 @@ import com.personalfinance.placeholder.data.local.dao.AccountOwnershipDao
 import com.personalfinance.placeholder.data.local.dao.BalanceAdjustmentDao
 import com.personalfinance.placeholder.data.local.dao.CategoryDao
 import com.personalfinance.placeholder.data.local.dao.CategoryRuleDao
+import com.personalfinance.placeholder.data.local.dao.FinancialPlanDao
 import com.personalfinance.placeholder.data.local.dao.NotificationCandidateDao
 import com.personalfinance.placeholder.data.local.dao.NotificationDedupDao
 import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
+import com.personalfinance.placeholder.data.local.dao.PlannedItemDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRuleRepositoryImpl
 import com.personalfinance.placeholder.data.repository.NotificationRepositoryImpl
+import com.personalfinance.placeholder.data.repository.PlannerRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.NotificationRepository
+import com.personalfinance.placeholder.domain.repository.PlannerRepository
 import com.personalfinance.placeholder.domain.repository.TransactionRepository
 import dagger.Binds
 import dagger.Module
@@ -142,6 +146,14 @@ object DatabaseModule {
     @Provides
     fun provideNotificationDedupDao(database: AppDatabase): NotificationDedupDao =
         database.notificationDedupDao()
+
+    @Provides
+    fun provideFinancialPlanDao(database: AppDatabase): FinancialPlanDao =
+        database.financialPlanDao()
+
+    @Provides
+    fun providePlannedItemDao(database: AppDatabase): PlannedItemDao =
+        database.plannedItemDao()
 }
 
 @Module
@@ -167,5 +179,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindNotificationRepository(impl: NotificationRepositoryImpl): NotificationRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlannerRepository(impl: PlannerRepositoryImpl): PlannerRepository
 }
 

@@ -7,6 +7,10 @@ import com.personalfinance.placeholder.domain.model.CandidateStatus
 import com.personalfinance.placeholder.domain.model.CategoryType
 import com.personalfinance.placeholder.domain.model.NotificationClassification
 import com.personalfinance.placeholder.domain.model.OwnershipConfidence
+import com.personalfinance.placeholder.domain.model.PlanStatus
+import com.personalfinance.placeholder.domain.model.PlannedItemKind
+import com.personalfinance.placeholder.domain.model.PlannedItemStatus
+import com.personalfinance.placeholder.domain.model.PlannedPriority
 import com.personalfinance.placeholder.domain.model.ReviewStatus
 import com.personalfinance.placeholder.domain.model.TransactionSource
 import com.personalfinance.placeholder.domain.model.TransactionType
@@ -76,5 +80,29 @@ class Converters {
 
     @TypeConverter
     fun toCandidateStatus(value: String): CandidateStatus = CandidateStatus.valueOf(value)
+
+    @TypeConverter
+    fun fromPlanStatus(value: PlanStatus): String = value.name
+
+    @TypeConverter
+    fun toPlanStatus(value: String): PlanStatus = PlanStatus.valueOf(value)
+
+    @TypeConverter
+    fun fromPlannedItemKind(value: PlannedItemKind): String = value.name
+
+    @TypeConverter
+    fun toPlannedItemKind(value: String): PlannedItemKind = PlannedItemKind.valueOf(value)
+
+    @TypeConverter
+    fun fromPlannedPriority(value: PlannedPriority): String = value.name
+
+    @TypeConverter
+    fun toPlannedPriority(value: String): PlannedPriority = PlannedPriority.valueOf(value)
+
+    @TypeConverter
+    fun fromPlannedItemStatus(value: PlannedItemStatus): String = value.name
+
+    @TypeConverter
+    fun toPlannedItemStatus(value: String): PlannedItemStatus = PlannedItemStatus.valueOf(value)
 }
 
