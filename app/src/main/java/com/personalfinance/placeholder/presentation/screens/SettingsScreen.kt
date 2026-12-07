@@ -221,7 +221,7 @@ fun SettingsScreen(
             supportingContent = { Text("Room SQLite v${AppDatabase.DATABASE_VERSION} (non-destructive migrations)") }
         )
         ListItem(
-            headlineContent = { Text("Placeholder package ID") },
+            headlineContent = { Text("Application ID") },
             supportingContent = { Text(BuildConfig.APPLICATION_ID) }
         )
     }

@@ -10,7 +10,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.personalfinance.placeholder"
+        applicationId = "com.archdragonstudio.ludes"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
