@@ -75,3 +75,15 @@ Go to **Settings → Backup & Restore**:
   - **Full Replace:** Recommended when restoring onto a newly cleared or fresh install (`0` accounts / `0` transactions). Requires checking the destructive confirmation box; replaces all 14 tables atomically inside a single database transaction.
   - **Safe Merge:** Keeps existing local records untouched and adds missing accounts, categories, plans, calculation sheets, and non-duplicate transactions (preserving multi-leg transfers and transfer fees as complete groups while skipping conflicting/duplicate groups).
 - **Export transactions to CSV:** Exports active (non-dismissed) recorded transactions as RFC 4180 CSV with integer IDR amounts and formula-prefix sanitization (`=`, `+`, `-`, `@`, tab, CR) for safe spreadsheet import.
+
+---
+
+## 8. Migrating from Legacy Placeholder Package (`com.personalfinance.placeholder`)
+
+Because Android identifies apps by `applicationId`, **LUDES** (`com.archdragonstudio.ludes`) installs alongside any legacy `com.personalfinance.placeholder` build as a separate app:
+
+1. In the old installation, go to **Settings → Backup & Restore → Export full JSON backup** and save the `.json` file.
+2. Install the new `com.archdragonstudio.ludes` build without uninstalling the old app yet.
+3. In the new installation, go to **Settings → Backup & Restore → Restore from JSON backup**, select the exported `.json` file, review the summary, select **Full Replace (Recommended for empty database)**, check the confirmation box, and confirm.
+4. Go to **Settings → Notification detection & review queue** and re-grant **Notification Access** (and HyperOS Autostart/battery permissions if applicable) for the new `com.archdragonstudio.ludes` app, because Android scopes listener permissions per `applicationId`.
+5. Once you have verified your balances, transactions, plans, and calculation sheets in the new app, you may safely uninstall the old `com.personalfinance.placeholder` installation.

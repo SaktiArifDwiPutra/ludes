@@ -19,7 +19,8 @@
 ## App Metadata
 
 - **App Name:** `LUDES`
-- **Placeholder Application ID:** `com.personalfinance.placeholder`
+- **Application ID:** `com.archdragonstudio.ludes` (permanent Android package ID; legacy installs using `com.personalfinance.placeholder` migrate via JSON Backup & Restore and must re-grant Notification Listener permission)
+- **Internal Kotlin Namespace:** `com.personalfinance.placeholder`
 - **Version:** `1.0.0` (`versionCode = 1`)
 - **Min / Target / Compile SDK:** `26` / `36` / `36`
 - **Database Schema:** Room SQLite v7 (`DATABASE_VERSION = 7`, non-destructive `MIGRATION_1_2`..`MIGRATION_6_7`)

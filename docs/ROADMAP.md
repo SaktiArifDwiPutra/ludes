@@ -20,6 +20,7 @@ Tracks progress against [PROJECT_BRIEF_EN.md](../PROJECT_BRIEF_EN.md).
 
 ## Decisions Recorded Through M9
 
-- Final placeholder app name updated to `LUDES` in [strings.xml](../app/src/main/res/values/strings.xml), while retaining `com.personalfinance.placeholder` as the internal package/application ID to preserve local installs across milestone upgrades.
+- App name is `LUDES` in [strings.xml](../app/src/main/res/values/strings.xml) with permanent Android `applicationId = "com.archdragonstudio.ludes"` in [app/build.gradle.kts](../app/build.gradle.kts), while retaining `com.personalfinance.placeholder` as the internal Kotlin namespace and Room schema package path.
+- Existing installs on `com.personalfinance.placeholder` can coexist alongside `com.archdragonstudio.ludes`, migrate data via JSON Backup & Restore, and must re-enable Notification Listener access for the new package ID.
 - Specific supported notification formats (baseline modular parsers cover all 8 target apps with synthetic/documented fixtures in [NOTIFICATION_FORMAT_CATALOG.md](NOTIFICATION_FORMAT_CATALOG.md), while `isFormatVerified` remains configurable per app for incremental real-device validation).
 
