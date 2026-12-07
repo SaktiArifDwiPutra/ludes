@@ -522,5 +522,75 @@ class NotificationParserTest {
             assertFalse("Expected unverified format flag for $pkg", result.isFormatVerified)
         }
     }
+
+    @Test
+    fun `merchant names containing Promo, Voucher, Reward and phrase berhasil diproses classify as successful expenses`() {
+        val promoMerchant = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "bca-promo-merchant",
+                postedAt = 1_780_000_100_000L,
+                title = "myBCA",
+                body = "Spent 35.000 at Promo Coffee"
+            )
+        )
+        assertEquals(NotificationClassification.SUCCESSFUL, promoMerchant.classification)
+        assertEquals(TransactionType.EXPENSE, promoMerchant.proposedType)
+        assertEquals(35_000L, promoMerchant.amount)
+        assertEquals("Promo Coffee", promoMerchant.merchantOrCounterparty)
+
+        val voucherMerchant = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "bca-voucher-merchant",
+                postedAt = 1_780_000_101_000L,
+                title = "Pembayaran Berhasil",
+                body = "Pembayaran QRIS berhasil ke Voucher Store Rp 25.000"
+            )
+        )
+        assertEquals(NotificationClassification.SUCCESSFUL, voucherMerchant.classification)
+        assertEquals(TransactionType.EXPENSE, voucherMerchant.proposedType)
+        assertEquals(25_000L, voucherMerchant.amount)
+        assertEquals("Voucher Store", voucherMerchant.merchantOrCounterparty)
+
+        val rewardMerchant = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "bca-reward-merchant",
+                postedAt = 1_780_000_102_000L,
+                title = "myBCA",
+                body = "Spent 50.000 at Reward Bakery"
+            )
+        )
+        assertEquals(NotificationClassification.SUCCESSFUL, rewardMerchant.classification)
+        assertEquals(TransactionType.EXPENSE, rewardMerchant.proposedType)
+        assertEquals(50_000L, rewardMerchant.amount)
+
+        val berhasilDiproses = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "bca-diproses",
+                postedAt = 1_780_000_103_000L,
+                title = "myBCA",
+                body = "Pembayaran QRIS Rp 50.000 berhasil diproses"
+            )
+        )
+        assertEquals(NotificationClassification.SUCCESSFUL, berhasilDiproses.classification)
+        assertEquals(TransactionType.EXPENSE, berhasilDiproses.proposedType)
+        assertEquals(50_000L, berhasilDiproses.amount)
+
+        // Security guard stays intact even alongside spending words
+        val pinGuarded = registry.parse(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = "bca-pin-guard",
+                postedAt = 1_780_000_104_000L,
+                title = "Keamanan myBCA",
+                body = "Jangan berikan PIN atau kode OTP Rp 0 kepada siapapun"
+            )
+        )
+        assertEquals(NotificationClassification.UNKNOWN, pinGuarded.classification)
+        assertNull(pinGuarded.amount)
+    }
 }
 

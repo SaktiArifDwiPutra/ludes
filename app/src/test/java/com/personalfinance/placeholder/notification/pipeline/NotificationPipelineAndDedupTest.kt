@@ -479,6 +479,66 @@ class NotificationPipelineAndDedupTest {
         assertEquals(2, notificationRepository.observePendingReviewCandidates().first().size)
     }
 
+    @Test
+    fun `reused Android notification key allows distinct amounts, distinct times, and resolved future transactions`() = runTest {
+        val processor = buildProcessor(verifiedTestParsers = false)
+        val sharedKey = "0|com.bca.mybca.omni.android|1001|null|10416"
+
+        // 1. First myBCA notification enters review queue
+        val tx1 = processor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = sharedKey,
+                postedAt = 1_780_000_000_000L,
+                title = "myBCA",
+                body = "Spent 10.000 at shoping"
+            )
+        )
+        assertTrue(tx1 is NotificationProcessOutcome.QueuedForReview)
+
+        // 2. Different amount sharing the exact same notificationKey 5 seconds later must NOT be dropped
+        val tx2 = processor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = sharedKey,
+                postedAt = 1_780_000_005_000L,
+                title = "myBCA",
+                body = "Spent 25.000 at cafe"
+            )
+        )
+        assertTrue(tx2 is NotificationProcessOutcome.QueuedForReview)
+
+        // 3. Same amount with different merchant/summary after the 2-minute key update window must succeed
+        val tx3 = processor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = sharedKey,
+                postedAt = 1_780_000_300_000L, // +5 minutes
+                title = "myBCA",
+                body = "Spent 10.000 at warung"
+            )
+        )
+        assertTrue(tx3 is NotificationProcessOutcome.QueuedForReview)
+        assertEquals(3, notificationRepository.observePendingReviewCandidates().first().size)
+
+        // 4. Confirming/ignoring a candidate must NOT permanently block future transactions on the same sbn.key
+        val candidate1Id = (tx1 as NotificationProcessOutcome.QueuedForReview).candidateId
+        assertTrue(notificationRepository.ignoreCandidate(candidate1Id) is AppResult.Success)
+        assertEquals(2, notificationRepository.observePendingReviewCount().first())
+
+        val tx4AfterIgnore = processor.process(
+            NotificationInput(
+                packageName = "com.bca.mybca.omni.android",
+                notificationKey = sharedKey,
+                postedAt = 1_780_000_600_000L, // +10 minutes
+                title = "myBCA",
+                body = "Spent 10.000 at bakery"
+            )
+        )
+        assertTrue(tx4AfterIgnore is NotificationProcessOutcome.QueuedForReview)
+        assertEquals(3, notificationRepository.observePendingReviewCount().first())
+    }
+
     private class VerifiedWrapperParser(
         private val delegate: NotificationParser
     ) : NotificationParser by delegate {
