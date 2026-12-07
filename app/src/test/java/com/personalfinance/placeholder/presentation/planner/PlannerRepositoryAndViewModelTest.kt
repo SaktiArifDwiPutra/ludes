@@ -17,6 +17,7 @@ import com.personalfinance.placeholder.domain.model.PlannedItemKind
 import com.personalfinance.placeholder.domain.model.PlannedItemStatus
 import com.personalfinance.placeholder.domain.model.PlannedPriority
 import com.personalfinance.placeholder.domain.model.TransactionType
+import com.personalfinance.placeholder.domain.planner.PlanReconciliationCalculator
 import com.personalfinance.placeholder.domain.planner.PlannerProjectionCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,6 +90,7 @@ class PlannerRepositoryAndViewModelTest {
             accountRepository = accountRepository,
             categoryRepository = categoryRepository,
             projectionCalculator = PlannerProjectionCalculator(),
+            reconciliationCalculator = PlanReconciliationCalculator(),
             clock = fixedClock,
             zoneId = jakartaZone
         )
