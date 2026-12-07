@@ -408,10 +408,20 @@ class TransactionRepositoryImpl @Inject constructor(
         return database.withTransaction {
             val existing = transactionDao.getById(id)
                 ?: return@withTransaction AppResult.Error("Transaction not found.")
+            val plannedItemDao = database.plannedItemDao()
+            val now = clock.millis()
             val groupId = existing.transferGroupId
             if (groupId != null) {
+                transactionDao.getByTransferGroupId(groupId).forEach { member ->
+                    if (member.linkedPlannedItemId != null) {
+                        plannedItemDao.clearLinkedTransaction(member.id, now)
+                    }
+                }
                 transactionDao.deleteByTransferGroupId(groupId)
             } else {
+                if (existing.linkedPlannedItemId != null) {
+                    plannedItemDao.clearLinkedTransaction(existing.id, now)
+                }
                 transactionDao.deleteById(id)
             }
             AppResult.Success(Unit)

@@ -68,6 +68,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET reviewStatus = :reviewStatus, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateReviewStatus(id: String, reviewStatus: ReviewStatus, updatedAt: Long)
 
+    @Query("UPDATE transactions SET linkedPlannedItemId = :linkedPlannedItemId, updatedAt = :updatedAt WHERE id = :transactionId")
+    suspend fun updateLinkedPlannedItem(transactionId: String, linkedPlannedItemId: String?, updatedAt: Long)
+
     @Query("SELECT COUNT(*) FROM transactions WHERE sourceFingerprint = :fingerprint")
     suspend fun countBySourceFingerprint(fingerprint: String): Int
 

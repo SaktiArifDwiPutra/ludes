@@ -20,6 +20,18 @@ interface FinancialPlanDao {
     )
     fun observePrimaryPlans(): Flow<List<FinancialPlanEntity>>
 
+    @Query(
+        """
+        SELECT * FROM financial_plans
+        WHERE isPrimary = 0 AND parentPlanId = :parentPlanId
+        ORDER BY updatedAt DESC, createdAt DESC
+        """
+    )
+    fun observeScenariosForPlan(parentPlanId: String): Flow<List<FinancialPlanEntity>>
+
+    @Query("SELECT * FROM financial_plans WHERE isPrimary = 0 AND parentPlanId = :parentPlanId")
+    suspend fun getScenariosForPlan(parentPlanId: String): List<FinancialPlanEntity>
+
     @Query("SELECT * FROM financial_plans WHERE id = :planId LIMIT 1")
     fun observeById(planId: String): Flow<FinancialPlanEntity?>
 
@@ -56,5 +68,8 @@ interface FinancialPlanDao {
 
     @Query("DELETE FROM financial_plans WHERE id = :planId")
     suspend fun deleteById(planId: String)
+
+    @Query("DELETE FROM financial_plans WHERE isPrimary = 0 AND parentPlanId = :parentPlanId")
+    suspend fun deleteScenariosByParentPlanId(parentPlanId: String)
 }
 

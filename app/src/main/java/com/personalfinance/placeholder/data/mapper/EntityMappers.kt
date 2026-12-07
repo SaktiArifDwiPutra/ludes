@@ -211,6 +211,7 @@ fun FinancialPlanEntity.toDomain(): FinancialPlan = FinancialPlan(
     startingFunds = startingFunds,
     status = status,
     isPrimary = isPrimary,
+    parentPlanId = parentPlanId,
     livingBudgetAmount = livingBudgetAmount,
     emergencyReserveAmount = emergencyReserveAmount,
     rolloverEnabled = rolloverEnabled,

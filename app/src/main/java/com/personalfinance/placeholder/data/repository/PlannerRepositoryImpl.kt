@@ -16,6 +16,9 @@ import com.personalfinance.placeholder.domain.model.PlannedItem
 import com.personalfinance.placeholder.domain.model.PlannedItemKind
 import com.personalfinance.placeholder.domain.model.PlannedItemStatus
 import com.personalfinance.placeholder.domain.model.PlannedPriority
+import com.personalfinance.placeholder.domain.model.ReviewStatus
+import com.personalfinance.placeholder.domain.model.TransactionType
+import com.personalfinance.placeholder.domain.planner.ScenarioPreset
 import com.personalfinance.placeholder.domain.repository.PlannerRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -35,6 +38,9 @@ class PlannerRepositoryImpl @Inject constructor(
 
     override fun observePrimaryPlans(): Flow<List<FinancialPlan>> =
         planDao.observePrimaryPlans().map { list -> list.map { it.toDomain() } }
+
+    override fun observeScenarios(parentPlanId: String): Flow<List<FinancialPlan>> =
+        planDao.observeScenariosForPlan(parentPlanId).map { list -> list.map { it.toDomain() } }
 
     override fun observePlan(planId: String): Flow<FinancialPlan?> =
         planDao.observeById(planId).map { it?.toDomain() }
@@ -142,9 +148,32 @@ class PlannerRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlan(planId: String): AppResult<Unit> {
-        planDao.getById(planId) ?: return AppResult.Error("Monthly plan not found.")
-        planDao.deleteById(planId)
-        return AppResult.Success(Unit)
+        return database.withTransaction {
+            val existing = planDao.getById(planId)
+                ?: return@withTransaction AppResult.Error("Monthly plan not found.")
+            val txDao = database.transactionDao()
+            val now = clock.millis()
+
+            // Clear any transaction->plannedItem backlinks for items in this plan (and child scenarios if primary)
+            val planIdsToClean = mutableListOf(planId)
+            if (existing.isPrimary) {
+                planDao.getScenariosForPlan(planId).forEach { planIdsToClean += it.id }
+            }
+            for (targetPlanId in planIdsToClean) {
+                itemDao.getByPlan(targetPlanId).forEach { item ->
+                    val linkedTxId = item.linkedTransactionId
+                    if (linkedTxId != null) {
+                        txDao.updateLinkedPlannedItem(linkedTxId, null, now)
+                    }
+                }
+            }
+
+            if (existing.isPrimary) {
+                planDao.deleteScenariosByParentPlanId(planId)
+            }
+            planDao.deleteById(planId)
+            AppResult.Success(Unit)
+        }
     }
 
     override suspend fun upsertPlannedItem(
@@ -227,9 +256,223 @@ class PlannerRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deletePlannedItem(itemId: String): AppResult<Unit> {
-        itemDao.getById(itemId) ?: return AppResult.Error("Planned item not found.")
-        itemDao.deleteById(itemId)
-        return AppResult.Success(Unit)
+        return database.withTransaction {
+            val existing = itemDao.getById(itemId)
+                ?: return@withTransaction AppResult.Error("Planned item not found.")
+            val linkedTxId = existing.linkedTransactionId
+            if (linkedTxId != null) {
+                database.transactionDao().updateLinkedPlannedItem(linkedTxId, null, clock.millis())
+            }
+            itemDao.deleteById(itemId)
+            AppResult.Success(Unit)
+        }
+    }
+
+    override suspend fun clonePlanAsScenario(
+        sourcePlanId: String,
+        scenarioName: String,
+        preset: ScenarioPreset,
+        note: String?
+    ): AppResult<FinancialPlan> {
+        val trimmedName = scenarioName.trim()
+        if (trimmedName.isEmpty()) {
+            return AppResult.Error("Scenario name cannot be empty.")
+        }
+
+        return database.withTransaction {
+            val source = planDao.getById(sourcePlanId)
+                ?: return@withTransaction AppResult.Error("Primary plan not found.")
+            val targetParentId = if (source.isPrimary) source.id else (source.parentPlanId ?: source.id)
+            val now = clock.millis()
+            val scenarioId = UUID.randomUUID().toString()
+
+            val scenarioEntity = source.copy(
+                id = scenarioId,
+                name = trimmedName,
+                status = PlanStatus.DRAFT,
+                isPrimary = false,
+                parentPlanId = targetParentId,
+                note = note?.trim()?.takeIf { it.isNotEmpty() } ?: source.note,
+                createdAt = now,
+                updatedAt = now
+            )
+            planDao.insert(scenarioEntity)
+
+            val sourceItems = itemDao.getByPlan(sourcePlanId)
+            val clonedItems = sourceItems.map { item ->
+                val adjustedStatus = when {
+                    preset == ScenarioPreset.DROP_UNCERTAIN_INCOME &&
+                        item.kind == PlannedItemKind.INCOME &&
+                        item.status == PlannedItemStatus.UNCERTAIN -> PlannedItemStatus.CANCELLED
+                    item.kind == PlannedItemKind.INCOME && item.status == PlannedItemStatus.RECEIVED -> PlannedItemStatus.EXPECTED
+                    item.kind == PlannedItemKind.EXPENSE && item.status == PlannedItemStatus.PAID -> PlannedItemStatus.PLANNED
+                    else -> item.status
+                }
+                item.copy(
+                    id = UUID.randomUUID().toString(),
+                    planId = scenarioId,
+                    status = adjustedStatus,
+                    linkedTransactionId = null, // Scenarios must stay strictly isolated from real transactions
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            if (clonedItems.isNotEmpty()) {
+                itemDao.insertAll(clonedItems)
+            }
+
+            AppResult.Success(scenarioEntity.toDomain())
+        }
+    }
+
+    override suspend fun applyScenarioToPrimaryPlan(scenarioPlanId: String): AppResult<FinancialPlan> {
+        return database.withTransaction {
+            val scenario = planDao.getById(scenarioPlanId)
+                ?: return@withTransaction AppResult.Error("Scenario not found.")
+            if (scenario.isPrimary || scenario.parentPlanId == null) {
+                return@withTransaction AppResult.Error("Only an isolated scenario can be applied to a primary plan.")
+            }
+            val primary = planDao.getById(scenario.parentPlanId)
+                ?: return@withTransaction AppResult.Error("Parent primary plan no longer exists.")
+
+            val now = clock.millis()
+            val txDao = database.transactionDao()
+
+            // Clear old primary planned item links on actual transactions without deleting any actual transactions
+            val oldPrimaryItems = itemDao.getByPlan(primary.id)
+            oldPrimaryItems.forEach { oldItem ->
+                val linkedTxId = oldItem.linkedTransactionId
+                if (linkedTxId != null) {
+                    txDao.updateLinkedPlannedItem(linkedTxId, null, now)
+                }
+            }
+            itemDao.deleteByPlan(primary.id)
+
+            val updatedPrimary = primary.copy(
+                startingFunds = scenario.startingFunds,
+                livingBudgetAmount = scenario.livingBudgetAmount,
+                emergencyReserveAmount = scenario.emergencyReserveAmount,
+                rolloverEnabled = scenario.rolloverEnabled,
+                rolloverAmount = scenario.rolloverAmount,
+                livingBudgetCategoryIdsCsv = scenario.livingBudgetCategoryIdsCsv,
+                note = scenario.note,
+                updatedAt = now
+            )
+            planDao.update(updatedPrimary)
+
+            val scenarioItems = itemDao.getByPlan(scenario.id)
+            val promotedItems = scenarioItems.map { item ->
+                item.copy(
+                    id = UUID.randomUUID().toString(),
+                    planId = primary.id,
+                    linkedTransactionId = null,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            if (promotedItems.isNotEmpty()) {
+                itemDao.insertAll(promotedItems)
+            }
+
+            AppResult.Success(updatedPrimary.toDomain())
+        }
+    }
+
+    override suspend fun linkTransactionToPlannedItem(
+        plannedItemId: String,
+        transactionId: String,
+        markCompleted: Boolean
+    ): AppResult<Unit> {
+        return database.withTransaction {
+            val item = itemDao.getById(plannedItemId)
+                ?: return@withTransaction AppResult.Error("Planned item not found.")
+            val plan = planDao.getById(item.planId)
+                ?: return@withTransaction AppResult.Error("Parent plan not found.")
+            if (!plan.isPrimary) {
+                return@withTransaction AppResult.Error("Actual transactions can only be reconciled with primary plans, not scenarios.")
+            }
+
+            val txDao = database.transactionDao()
+            val tx = txDao.getById(transactionId)
+                ?: return@withTransaction AppResult.Error("Transaction not found.")
+            if (tx.reviewStatus == ReviewStatus.DISMISSED) {
+                return@withTransaction AppResult.Error("Dismissed transactions cannot be reconciled.")
+            }
+            if (tx.type == TransactionType.TRANSFER) {
+                return@withTransaction AppResult.Error("Internal transfers cannot be reconciled against income/expense plan items.")
+            }
+            val expectedType = if (item.kind == PlannedItemKind.INCOME) TransactionType.INCOME else TransactionType.EXPENSE
+            if (tx.type != expectedType) {
+                return@withTransaction AppResult.Error("Transaction type (${tx.type.name}) does not match planned item (${item.kind.name}).")
+            }
+
+            // Enforce strict 1-to-1 invariant so one transaction cannot be counted twice
+            val existingOwnerItemId = tx.linkedPlannedItemId
+            if (existingOwnerItemId != null && existingOwnerItemId != plannedItemId) {
+                val otherItem = itemDao.getById(existingOwnerItemId)
+                if (otherItem != null) {
+                    return@withTransaction AppResult.Error("This transaction is already linked to \"${otherItem.name}\". Unlink it first.")
+                }
+            }
+
+            val now = clock.millis()
+            // Clear any previous transaction linked to this planned item before replacing
+            val previousTxId = item.linkedTransactionId
+            if (previousTxId != null && previousTxId != transactionId) {
+                txDao.updateLinkedPlannedItem(previousTxId, null, now)
+            }
+
+            val nextStatus = if (markCompleted) {
+                if (item.kind == PlannedItemKind.INCOME) PlannedItemStatus.RECEIVED else PlannedItemStatus.PAID
+            } else {
+                item.status
+            }
+
+            itemDao.update(
+                item.copy(
+                    linkedTransactionId = transactionId,
+                    status = nextStatus,
+                    updatedAt = now
+                )
+            )
+            txDao.updateLinkedPlannedItem(transactionId, plannedItemId, now)
+            AppResult.Success(Unit)
+        }
+    }
+
+    override suspend fun unlinkTransactionFromPlannedItem(
+        plannedItemId: String,
+        revertStatus: Boolean
+    ): AppResult<Unit> {
+        return database.withTransaction {
+            val item = itemDao.getById(plannedItemId)
+                ?: return@withTransaction AppResult.Error("Planned item not found.")
+            val txDao = database.transactionDao()
+            val now = clock.millis()
+            val linkedTxId = item.linkedTransactionId
+            if (linkedTxId != null) {
+                txDao.updateLinkedPlannedItem(linkedTxId, null, now)
+            }
+
+            val nextStatus = if (revertStatus) {
+                when {
+                    item.kind == PlannedItemKind.INCOME && item.status == PlannedItemStatus.RECEIVED -> PlannedItemStatus.EXPECTED
+                    item.kind == PlannedItemKind.EXPENSE && item.status == PlannedItemStatus.PAID -> PlannedItemStatus.PLANNED
+                    else -> item.status
+                }
+            } else {
+                item.status
+            }
+
+            itemDao.update(
+                item.copy(
+                    linkedTransactionId = null,
+                    status = nextStatus,
+                    updatedAt = now
+                )
+            )
+            AppResult.Success(Unit)
+        }
     }
 }
 
