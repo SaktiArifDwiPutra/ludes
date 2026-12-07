@@ -326,6 +326,8 @@ class BackupRepositoryImpl @Inject constructor(
                 }
             }
 
+        val validPlannedItemIds = existingPlannedItemIds + plannedItemsToInsert.map { it.id }
+
         val existingTransactions = transactionDao.getAll()
         val existingTxIds = existingTransactions.map { it.id }.toHashSet()
         val existingFingerprints = existingTransactions
@@ -336,7 +338,10 @@ class BackupRepositoryImpl @Inject constructor(
             .toHashSet()
         val existingMergeKeys = existingTransactions.mapTo(HashSet()) { it.toMergeKey() }
 
-        fun isDuplicateOrInvalidTx(tx: BackupTransactionRecord): Boolean {
+        // Only compare against transactions that already existed BEFORE this restore began,
+        // so sibling rows in the same backup (e.g., OUTGOING + INCOMING + fee EXPENSE sharing
+        // transferGroupId and/or sourceFingerprint) are never treated as intra-batch duplicates.
+        fun conflictsWithExistingDb(tx: BackupTransactionRecord): Boolean {
             if (tx.id in existingTxIds) return true
             if (tx.accountId !in validAccountIds) return true
             val fp = tx.sourceFingerprint?.takeIf(String::isNotBlank)
@@ -346,25 +351,32 @@ class BackupRepositoryImpl @Inject constructor(
         }
 
         val blockedTransferGroups = payload.transactions
-            .filter { it.transferGroupId != null && isDuplicateOrInvalidTx(it) }
-            .mapNotNull { it.transferGroupId }
+            .filter { !it.transferGroupId.isNullOrBlank() && conflictsWithExistingDb(it) }
+            .mapNotNull { it.transferGroupId?.takeIf(String::isNotBlank) }
             .toHashSet()
 
+        val acceptedTxIds = HashSet<String>()
         val transactionsToInsert = mutableListOf<BackupTransactionRecord>()
         var skippedTxCount = 0
         for (tx in payload.transactions) {
-            val isBlockedGroup = tx.transferGroupId != null && tx.transferGroupId in blockedTransferGroups
-            if (isBlockedGroup || isDuplicateOrInvalidTx(tx)) {
+            val groupId = tx.transferGroupId?.takeIf(String::isNotBlank)
+            val isBlockedGroup = groupId != null && groupId in blockedTransferGroups
+            if (isBlockedGroup || tx.id in acceptedTxIds || conflictsWithExistingDb(tx)) {
                 skippedTxCount++
                 continue
             }
             val safeCategoryId = tx.categoryId?.takeIf { it in validCategoryIds }
-            val adjusted = if (safeCategoryId != tx.categoryId) tx.copy(categoryId = safeCategoryId) else tx
+            val safePlannedItemId = tx.linkedPlannedItemId?.takeIf { it in validPlannedItemIds }
+            val adjusted = if (safeCategoryId != tx.categoryId || safePlannedItemId != tx.linkedPlannedItemId) {
+                tx.copy(
+                    categoryId = safeCategoryId,
+                    linkedPlannedItemId = safePlannedItemId
+                )
+            } else {
+                tx
+            }
             transactionsToInsert.add(adjusted)
-            existingTxIds.add(adjusted.id)
-            adjusted.sourceFingerprint?.takeIf(String::isNotBlank)?.let(existingFingerprints::add)
-            adjusted.transferGroupId?.takeIf(String::isNotBlank)?.let(existingTransferGroups::add)
-            existingMergeKeys.add(adjusted.toMergeKey())
+            acceptedTxIds.add(adjusted.id)
         }
 
         val existingAdjustmentIds = balanceAdjustmentDao.getAll().map { it.id }.toHashSet()
