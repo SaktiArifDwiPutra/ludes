@@ -11,7 +11,7 @@ The application follows a clean, offline-first **MVVM + Repository** architectur
 3. `data`: Room database, entities, DAOs, migrations, mappers, DataStore preferences, and repository implementations (introduced in M1+).
 4. `notification`: Android `NotificationListenerService`, `NotificationListenerStateStore`, source allowlist, modular local parsers, classification, and bounded deduplication (M3–M4.1; reliability & HyperOS lifecycle documented in [NOTIFICATION_PIPELINE.md](NOTIFICATION_PIPELINE.md)).
 5. `planner`: Monthly planning calculations, living budget allowances, scenario isolation, and plan-vs-actual reconciliation (M6–M7).
-6. `backup`: Storage Access Framework export/import, `BackupJsonCodec` strict schema & referential validation, atomic `withTransaction` `FULL_REPLACE` / `MERGE` restore across all 14 Room tables, and sanitized RFC 4180 `TransactionCsvExporter` (M8).
+6. `backup`: Storage Access Framework export/import, `BackupJsonCodec` strict schema & referential validation, atomic `withTransaction` `FULL_REPLACE` / `MERGE` restore across all 14 Room tables (preserving multi-leg transfer groups, shared `sourceFingerprint` fee expenses, and smart empty-DB `FULL_REPLACE` recommendation), and sanitized RFC 4180 `TransactionCsvExporter` (M8–M8.1).
 7. `core`: Integer-only IDR formatting (`Long`), `java.time` Indonesian locale formatting, and common result types.
 
 ## Core Financial Invariants
