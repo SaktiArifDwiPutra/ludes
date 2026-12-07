@@ -5,6 +5,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.personalfinance.placeholder.core.model.AppResult
 import com.personalfinance.placeholder.data.local.AppDatabase
+import com.personalfinance.placeholder.data.local.DefaultCategoryRuleSeeder
+import com.personalfinance.placeholder.data.local.DefaultCategorySeeder
+import com.personalfinance.placeholder.data.local.DefaultNotificationSourceSeeder
 import com.personalfinance.placeholder.data.local.dao.CalculationSheetDao
 import com.personalfinance.placeholder.data.local.entity.AccountEntity
 import com.personalfinance.placeholder.data.local.entity.AccountOwnershipEntity
@@ -25,8 +28,10 @@ import com.personalfinance.placeholder.domain.backup.BackupCalculationBlockRecor
 import com.personalfinance.placeholder.domain.backup.BackupCalculationLineRecord
 import com.personalfinance.placeholder.domain.backup.BackupCalculationSheetRecord
 import com.personalfinance.placeholder.domain.backup.BackupCategoryRecord
+import com.personalfinance.placeholder.domain.backup.BackupFinancialPlanRecord
 import com.personalfinance.placeholder.domain.backup.BackupJsonCodec
 import com.personalfinance.placeholder.domain.backup.BackupPayload
+import com.personalfinance.placeholder.domain.backup.BackupPlannedItemRecord
 import com.personalfinance.placeholder.domain.backup.BackupRestoreMode
 import com.personalfinance.placeholder.domain.backup.BackupSettingsRecord
 import com.personalfinance.placeholder.domain.backup.BackupTransactionRecord
@@ -824,4 +829,664 @@ class BackupRepositoryImplTest {
             )
         )
     }
+
+    @Test
+    fun `regression A and B - merge into fresh db restores mixed expenses income and transfer groups and reimport skips all`() = runTest {
+        seedDefaultReferenceTables()
+        val payload = mixedRegressionPayload()
+        val summary = validatePayload(payload)
+
+        // A: First MERGE into freshly seeded DB (0 user accounts/transactions)
+        val firstMerge = repository.restoreBackup(summary, BackupRestoreMode.MERGE)
+        assertTrue("Expected Success but got $firstMerge", firstMerge is AppResult.Success)
+        val firstResult = (firstMerge as AppResult.Success).data
+
+        assertEquals(7, firstResult.transactionsImported)
+        assertEquals(0, firstResult.transactionsSkippedDuplicateOrExisting)
+        assertEquals(1, firstResult.plansImported)
+        assertEquals(1, firstResult.plannedItemsImported)
+
+        val restoredTxs = db.transactionDao().getAll()
+        assertEquals(7, restoredTxs.size)
+        assertEquals(2, restoredTxs.count { it.type == TransactionType.EXPENSE })
+        assertEquals(1, restoredTxs.count { it.type == TransactionType.INCOME })
+        assertEquals(2, restoredTxs.count { it.type == TransactionType.TRANSFER && it.transferDirection == TransferDirection.OUTGOING })
+        assertEquals(2, restoredTxs.count { it.type == TransactionType.TRANSFER && it.transferDirection == TransferDirection.INCOMING })
+
+        val standaloneExp = restoredTxs.first { it.id == "tx-exp-standalone" }
+        assertEquals(45_000L, standaloneExp.amount)
+        assertEquals("cat-food", standaloneExp.categoryId)
+        assertEquals("pi-linked", standaloneExp.linkedPlannedItemId)
+
+        val standaloneInc = restoredTxs.first { it.id == "tx-inc-standalone" }
+        assertEquals(2_500_000L, standaloneInc.amount)
+        assertEquals("acc-bca", standaloneInc.accountId)
+
+        val tg1Rows = db.transactionDao().getByTransferGroupId("tg-fee-shared")
+        assertEquals(3, tg1Rows.size)
+        assertEquals(1, tg1Rows.count { it.type == TransactionType.EXPENSE && it.sourceFingerprint == "fp-notif-1" })
+        assertEquals(1, tg1Rows.count { it.type == TransactionType.TRANSFER && it.transferDirection == TransferDirection.OUTGOING && it.sourceFingerprint == "fp-notif-1" })
+        assertEquals(1, tg1Rows.count { it.type == TransactionType.TRANSFER && it.transferDirection == TransferDirection.INCOMING && it.sourceFingerprint == "fp-notif-1" })
+
+        val tg2Rows = db.transactionDao().getByTransferGroupId("tg-pair-2")
+        assertEquals(2, tg2Rows.size)
+
+        // B: Repeated MERGE of the exact same backup must insert 0 and skip all 7
+        val secondMerge = repository.restoreBackup(summary, BackupRestoreMode.MERGE)
+        assertTrue("Expected Success but got $secondMerge", secondMerge is AppResult.Success)
+        val secondResult = (secondMerge as AppResult.Success).data
+        assertEquals(0, secondResult.accountsImported)
+        assertEquals(0, secondResult.transactionsImported)
+        assertEquals(7, secondResult.transactionsSkippedDuplicateOrExisting)
+        assertEquals(7, db.transactionDao().getAll().size)
+    }
+
+    @Test
+    fun `regression C - merge into partially populated db keeps existing and imports all new expenses income and transfer fee groups`() = runTest {
+        seedDefaultReferenceTables()
+        db.accountDao().insertAll(
+            listOf(
+                testAccount("acc-bca", "BCA", 1_000_000L),
+                testAccount("acc-cash", "Cash", 200_000L)
+            )
+        )
+        db.categoryDao().insertAllIgnore(listOf(testCategory("cat-food", "Food", CategoryType.EXPENSE)))
+        db.transactionDao().insertAll(
+            listOf(
+                TransactionEntity(
+                    id = "tx-existing-exp",
+                    type = TransactionType.EXPENSE,
+                    amount = 25_000L,
+                    description = "Existing Coffee",
+                    merchant = "Cafe",
+                    occurredAt = 1_780_010_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = "cat-food",
+                    source = TransactionSource.MANUAL,
+                    sourcePackage = null,
+                    sourceFingerprint = null,
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_010_000_000L,
+                    updatedAt = 1_780_010_000_000L,
+                    transferGroupId = null,
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                )
+            )
+        )
+
+        val incoming = BackupPayload(
+            createdAtIso = "2026-12-08T00:00:00Z",
+            databaseVersion = AppDatabase.DATABASE_VERSION,
+            accounts = listOf(
+                testBackupAccount("acc-bca", "BCA", 1_000_000L),
+                testBackupAccount("acc-cash", "Cash", 200_000L)
+            ),
+            categories = listOf(
+                BackupCategoryRecord("cat-food", "Food", CategoryType.EXPENSE, "restaurant", 0xFFAA00L, false, true, 0),
+                BackupCategoryRecord("cat-salary", "Salary", CategoryType.INCOME, "payments", 0xFF157F4DL, false, true, 1)
+            ),
+            transactions = listOf(
+                // Duplicate of existing standalone expense -> skip
+                BackupTransactionRecord(
+                    id = "tx-existing-exp",
+                    type = TransactionType.EXPENSE,
+                    amount = 25_000L,
+                    description = "Existing Coffee",
+                    merchant = "Cafe",
+                    occurredAt = 1_780_010_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = "cat-food",
+                    source = TransactionSource.MANUAL,
+                    sourcePackage = null,
+                    sourceFingerprint = null,
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_010_000_000L,
+                    updatedAt = 1_780_010_000_000L,
+                    transferGroupId = null,
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                ),
+                // New standalone expense
+                BackupTransactionRecord(
+                    id = "tx-new-exp",
+                    type = TransactionType.EXPENSE,
+                    amount = 60_000L,
+                    description = "Dinner",
+                    merchant = null,
+                    occurredAt = 1_780_020_000_000L,
+                    accountId = "acc-cash",
+                    categoryId = "cat-food",
+                    source = TransactionSource.MANUAL,
+                    sourcePackage = null,
+                    sourceFingerprint = null,
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_020_000_000L,
+                    updatedAt = 1_780_020_000_000L,
+                    transferGroupId = null,
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                ),
+                // New standalone income
+                BackupTransactionRecord(
+                    id = "tx-new-inc",
+                    type = TransactionType.INCOME,
+                    amount = 1_500_000L,
+                    description = "Bonus",
+                    merchant = null,
+                    occurredAt = 1_780_021_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = "cat-salary",
+                    source = TransactionSource.MANUAL,
+                    sourcePackage = null,
+                    sourceFingerprint = null,
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_021_000_000L,
+                    updatedAt = 1_780_021_000_000L,
+                    transferGroupId = null,
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                ),
+                // New 3-row transfer group (OUTGOING + INCOMING + fee EXPENSE sharing transferGroupId + sourceFingerprint)
+                BackupTransactionRecord(
+                    id = "tx-merge-t-out",
+                    type = TransactionType.TRANSFER,
+                    amount = 300_000L,
+                    description = "BCA -> Cash",
+                    merchant = "Cash",
+                    occurredAt = 1_780_022_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = null,
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-merge-tg",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_022_000_000L,
+                    updatedAt = 1_780_022_000_000L,
+                    transferGroupId = "tg-merge-1",
+                    transferDirection = TransferDirection.OUTGOING,
+                    linkedPlannedItemId = null
+                ),
+                BackupTransactionRecord(
+                    id = "tx-merge-t-in",
+                    type = TransactionType.TRANSFER,
+                    amount = 300_000L,
+                    description = "BCA -> Cash",
+                    merchant = "BCA",
+                    occurredAt = 1_780_022_000_000L,
+                    accountId = "acc-cash",
+                    categoryId = null,
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-merge-tg",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_022_000_001L,
+                    updatedAt = 1_780_022_000_001L,
+                    transferGroupId = "tg-merge-1",
+                    transferDirection = TransferDirection.INCOMING,
+                    linkedPlannedItemId = null
+                ),
+                BackupTransactionRecord(
+                    id = "tx-merge-t-fee",
+                    type = TransactionType.EXPENSE,
+                    amount = 2_500L,
+                    description = "Transfer fee",
+                    merchant = "BCA",
+                    occurredAt = 1_780_022_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = "cat-food",
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-merge-tg",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_022_000_002L,
+                    updatedAt = 1_780_022_000_002L,
+                    transferGroupId = "tg-merge-1",
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                )
+            )
+        )
+
+        val res = repository.restoreBackup(validatePayload(incoming), BackupRestoreMode.MERGE)
+        assertTrue("Expected Success but got $res", res is AppResult.Success)
+        val stats = (res as AppResult.Success).data
+        assertEquals(5, stats.transactionsImported)
+        assertEquals(1, stats.transactionsSkippedDuplicateOrExisting)
+
+        val all = db.transactionDao().getAll()
+        assertEquals(6, all.size)
+        assertEquals(3, all.count { it.type == TransactionType.EXPENSE })
+        assertEquals(1, all.count { it.type == TransactionType.INCOME })
+        assertEquals(2, all.count { it.type == TransactionType.TRANSFER })
+    }
+
+    @Test
+    fun `regression D - merge with partial pre-existing transfer conflict skips entire conflicting group consistently`() = runTest {
+        seedDefaultReferenceTables()
+        db.accountDao().insertAll(
+            listOf(
+                testAccount("acc-bca", "BCA", 1_000_000L),
+                testAccount("acc-cash", "Cash", 200_000L)
+            )
+        )
+        db.categoryDao().insertAllIgnore(listOf(testCategory("cat-food", "Food", CategoryType.EXPENSE)))
+        // Existing DB contains ONLY the OUTGOING leg of tg-conflict
+        db.transactionDao().insertAll(
+            listOf(
+                TransactionEntity(
+                    id = "tx-existing-leg",
+                    type = TransactionType.TRANSFER,
+                    amount = 150_000L,
+                    description = "Existing partial leg",
+                    merchant = "Cash",
+                    occurredAt = 1_780_050_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = null,
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-conflict",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_050_000_000L,
+                    updatedAt = 1_780_050_000_000L,
+                    transferGroupId = "tg-conflict",
+                    transferDirection = TransferDirection.OUTGOING,
+                    linkedPlannedItemId = null
+                )
+            )
+        )
+
+        // Incoming backup has full 3-row tg-conflict (under new UUIDs) plus 1 unrelated new EXPENSE
+        val incoming = BackupPayload(
+            createdAtIso = "2026-12-08T00:00:00Z",
+            databaseVersion = AppDatabase.DATABASE_VERSION,
+            accounts = listOf(
+                testBackupAccount("acc-bca", "BCA", 1_000_000L),
+                testBackupAccount("acc-cash", "Cash", 200_000L)
+            ),
+            categories = listOf(
+                BackupCategoryRecord("cat-food", "Food", CategoryType.EXPENSE, "restaurant", 0xFFAA00L, false, true, 0)
+            ),
+            transactions = listOf(
+                BackupTransactionRecord(
+                    id = "tx-b-out",
+                    type = TransactionType.TRANSFER,
+                    amount = 150_000L,
+                    description = "Existing partial leg",
+                    merchant = "Cash",
+                    occurredAt = 1_780_050_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = null,
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-conflict",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_050_000_000L,
+                    updatedAt = 1_780_050_000_000L,
+                    transferGroupId = "tg-conflict",
+                    transferDirection = TransferDirection.OUTGOING,
+                    linkedPlannedItemId = null
+                ),
+                BackupTransactionRecord(
+                    id = "tx-b-in",
+                    type = TransactionType.TRANSFER,
+                    amount = 150_000L,
+                    description = "Existing partial leg",
+                    merchant = "BCA",
+                    occurredAt = 1_780_050_000_000L,
+                    accountId = "acc-cash",
+                    categoryId = null,
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-conflict",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_050_000_001L,
+                    updatedAt = 1_780_050_000_001L,
+                    transferGroupId = "tg-conflict",
+                    transferDirection = TransferDirection.INCOMING,
+                    linkedPlannedItemId = null
+                ),
+                BackupTransactionRecord(
+                    id = "tx-b-fee",
+                    type = TransactionType.EXPENSE,
+                    amount = 2_500L,
+                    description = "Transfer fee",
+                    merchant = "BCA",
+                    occurredAt = 1_780_050_000_000L,
+                    accountId = "acc-bca",
+                    categoryId = "cat-food",
+                    source = TransactionSource.NOTIFICATION,
+                    sourcePackage = "com.bca",
+                    sourceFingerprint = "fp-conflict",
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_050_000_002L,
+                    updatedAt = 1_780_050_000_002L,
+                    transferGroupId = "tg-conflict",
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                ),
+                BackupTransactionRecord(
+                    id = "tx-b-safe-exp",
+                    type = TransactionType.EXPENSE,
+                    amount = 40_000L,
+                    description = "Groceries",
+                    merchant = null,
+                    occurredAt = 1_780_060_000_000L,
+                    accountId = "acc-cash",
+                    categoryId = "cat-food",
+                    source = TransactionSource.MANUAL,
+                    sourcePackage = null,
+                    sourceFingerprint = null,
+                    note = null,
+                    reviewStatus = ReviewStatus.VERIFIED,
+                    createdAt = 1_780_060_000_000L,
+                    updatedAt = 1_780_060_000_000L,
+                    transferGroupId = null,
+                    transferDirection = null,
+                    linkedPlannedItemId = null
+                )
+            )
+        )
+
+        val res = repository.restoreBackup(validatePayload(incoming), BackupRestoreMode.MERGE)
+        assertTrue("Expected Success but got $res", res is AppResult.Success)
+        val stats = (res as AppResult.Success).data
+
+        // Entire tg-conflict group (3 rows) must be skipped; only tx-b-safe-exp (1 row) imported.
+        assertEquals(1, stats.transactionsImported)
+        assertEquals(3, stats.transactionsSkippedDuplicateOrExisting)
+        assertEquals(2, db.transactionDao().getAll().size)
+        assertEquals(1, db.transactionDao().getByTransferGroupId("tg-conflict").size)
+    }
+
+    @Test
+    fun `regression E - full replace preserves mixed expenses income transfer legs fee and linked records`() = runTest {
+        seedFullDataset()
+        val payload = mixedRegressionPayload()
+        val summary = validatePayload(payload)
+
+        val res = repository.restoreBackup(summary, BackupRestoreMode.FULL_REPLACE)
+        assertTrue("Expected Success but got $res", res is AppResult.Success)
+        val stats = (res as AppResult.Success).data
+
+        assertEquals(7, stats.transactionsImported)
+        assertEquals(0, stats.transactionsSkippedDuplicateOrExisting)
+
+        val txs = db.transactionDao().getAll()
+        assertEquals(7, txs.size)
+        assertEquals(2, txs.count { it.type == TransactionType.EXPENSE })
+        assertEquals(1, txs.count { it.type == TransactionType.INCOME })
+        assertEquals(4, txs.count { it.type == TransactionType.TRANSFER })
+        assertEquals("pi-linked", txs.first { it.id == "tx-exp-standalone" }.linkedPlannedItemId)
+        assertEquals(1, db.financialPlanDao().getAll().size)
+        assertEquals(1, db.plannedItemDao().getAll().size)
+        assertFalse(settingsStore.isEnabledSync())
+    }
+
+    private suspend fun seedDefaultReferenceTables() {
+        db.categoryDao().insertAllIgnore(DefaultCategorySeeder.defaultCategories())
+        db.categoryRuleDao().insertAllIgnore(DefaultCategoryRuleSeeder.defaultRules(0L))
+        db.notificationSourceDao().insertAllIgnore(DefaultNotificationSourceSeeder.defaultSources(0L))
+    }
+
+    private suspend fun validatePayload(payload: BackupPayload): BackupValidationSummary {
+        val validated = repository.validateBackupJson(
+            ByteArrayInputStream(BackupJsonCodec().encode(payload).toByteArray())
+        )
+        assertTrue("Expected valid payload but got $validated", validated is AppResult.Success)
+        return (validated as AppResult.Success).data
+    }
+
+    private fun testAccount(id: String, name: String, opening: Long) = AccountEntity(
+        id = id,
+        name = name,
+        type = AccountType.BANK,
+        openingBalance = opening,
+        openingBalanceDate = 1_780_000_000_000L,
+        currency = "IDR",
+        isArchived = false,
+        balanceMode = BalanceMode.CALCULATED,
+        manualBalance = null,
+        lastConfirmedAt = null,
+        createdAt = 1_780_000_000_000L,
+        updatedAt = 1_780_000_000_000L
+    )
+
+    private fun testBackupAccount(id: String, name: String, opening: Long) = BackupAccountRecord(
+        id = id,
+        name = name,
+        type = AccountType.BANK,
+        openingBalance = opening,
+        openingBalanceDate = 1_780_000_000_000L,
+        currency = "IDR",
+        isArchived = false,
+        balanceMode = BalanceMode.CALCULATED,
+        manualBalance = null,
+        lastConfirmedAt = null,
+        createdAt = 1_780_000_000_000L,
+        updatedAt = 1_780_000_000_000L
+    )
+
+    private fun testCategory(id: String, name: String, type: CategoryType) = CategoryEntity(
+        id = id,
+        name = name,
+        type = type,
+        iconKey = "category",
+        colorHex = 0xFF6C757DL,
+        isArchived = false,
+        isDefault = false,
+        sortOrder = 0
+    )
+
+    private fun mixedRegressionPayload(): BackupPayload = BackupPayload(
+        createdAtIso = "2026-12-08T12:00:00Z",
+        databaseVersion = AppDatabase.DATABASE_VERSION,
+        accounts = listOf(
+            testBackupAccount("acc-bca", "BCA", 5_000_000L),
+            testBackupAccount("acc-gopay", "GoPay", 200_000L),
+            testBackupAccount("acc-cash", "Cash", 100_000L)
+        ),
+        categories = listOf(
+            BackupCategoryRecord("cat-food", "Food", CategoryType.EXPENSE, "restaurant", 0xFFE07A5FL, false, true, 1),
+            BackupCategoryRecord("cat-salary", "Salary", CategoryType.INCOME, "payments", 0xFF157F4DL, false, true, 2)
+        ),
+        financialPlans = listOf(
+            BackupFinancialPlanRecord(
+                id = "plan-main",
+                name = "Monthly Plan",
+                periodYear = 2026,
+                periodMonth = 12,
+                startDateMillis = 1_780_000_000_000L,
+                endDateMillis = 1_782_500_000_000L,
+                startingFunds = 5_300_000L,
+                status = PlanStatus.ACTIVE,
+                isPrimary = true,
+                parentPlanId = null,
+                livingBudgetAmount = 1_000_000L,
+                emergencyReserveAmount = 500_000L,
+                rolloverEnabled = false,
+                rolloverAmount = 0L,
+                livingBudgetCategoryIdsCsv = "cat-food",
+                note = null,
+                createdAt = 1_780_000_000_000L,
+                updatedAt = 1_780_000_000_000L
+            )
+        ),
+        plannedItems = listOf(
+            BackupPlannedItemRecord(
+                id = "pi-linked",
+                planId = "plan-main",
+                kind = PlannedItemKind.EXPENSE,
+                name = "Lunch budget",
+                amount = 45_000L,
+                dueDateMillis = 1_780_100_000_000L,
+                categoryId = "cat-food",
+                sourceOrPayee = null,
+                priority = PlannedPriority.NEEDS,
+                status = PlannedItemStatus.PAID,
+                linkedTransactionId = "tx-exp-standalone",
+                note = null,
+                createdAt = 1_780_000_000_000L,
+                updatedAt = 1_780_000_000_000L
+            )
+        ),
+        transactions = listOf(
+            // 1. Standalone EXPENSE linked to planned item
+            BackupTransactionRecord(
+                id = "tx-exp-standalone",
+                type = TransactionType.EXPENSE,
+                amount = 45_000L,
+                description = "Nasi Padang",
+                merchant = "RM Padang",
+                occurredAt = 1_780_100_000_000L,
+                accountId = "acc-bca",
+                categoryId = "cat-food",
+                source = TransactionSource.MANUAL,
+                sourcePackage = null,
+                sourceFingerprint = null,
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_100_000_000L,
+                updatedAt = 1_780_100_000_000L,
+                transferGroupId = null,
+                transferDirection = null,
+                linkedPlannedItemId = "pi-linked"
+            ),
+            // 2. Standalone INCOME with nullable merchant/sourceFingerprint/note
+            BackupTransactionRecord(
+                id = "tx-inc-standalone",
+                type = TransactionType.INCOME,
+                amount = 2_500_000L,
+                description = "Monthly Salary",
+                merchant = null,
+                occurredAt = 1_780_200_000_000L,
+                accountId = "acc-bca",
+                categoryId = "cat-salary",
+                source = TransactionSource.MANUAL,
+                sourcePackage = null,
+                sourceFingerprint = null,
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_200_000_000L,
+                updatedAt = 1_780_200_000_000L,
+                transferGroupId = null,
+                transferDirection = null,
+                linkedPlannedItemId = null
+            ),
+            // 3-5. Transfer group 1: OUTGOING + INCOMING + fee EXPENSE sharing tg-fee-shared and fp-notif-1
+            BackupTransactionRecord(
+                id = "tx-tg1-out",
+                type = TransactionType.TRANSFER,
+                amount = 100_000L,
+                description = "BCA -> GoPay",
+                merchant = "GoPay",
+                occurredAt = 1_780_300_000_000L,
+                accountId = "acc-bca",
+                categoryId = null,
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = "com.bca",
+                sourceFingerprint = "fp-notif-1",
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_300_000_000L,
+                updatedAt = 1_780_300_000_000L,
+                transferGroupId = "tg-fee-shared",
+                transferDirection = TransferDirection.OUTGOING,
+                linkedPlannedItemId = null
+            ),
+            BackupTransactionRecord(
+                id = "tx-tg1-in",
+                type = TransactionType.TRANSFER,
+                amount = 100_000L,
+                description = "BCA -> GoPay",
+                merchant = "BCA",
+                occurredAt = 1_780_300_000_000L,
+                accountId = "acc-gopay",
+                categoryId = null,
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = "com.bca",
+                sourceFingerprint = "fp-notif-1",
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_300_000_001L,
+                updatedAt = 1_780_300_000_001L,
+                transferGroupId = "tg-fee-shared",
+                transferDirection = TransferDirection.INCOMING,
+                linkedPlannedItemId = null
+            ),
+            BackupTransactionRecord(
+                id = "tx-tg1-fee",
+                type = TransactionType.EXPENSE,
+                amount = 1_000L,
+                description = "Transfer fee (BCA -> GoPay)",
+                merchant = "BCA",
+                occurredAt = 1_780_300_000_000L,
+                accountId = "acc-bca",
+                categoryId = "cat-food",
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = "com.bca",
+                sourceFingerprint = "fp-notif-1",
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_300_000_002L,
+                updatedAt = 1_780_300_000_002L,
+                transferGroupId = "tg-fee-shared",
+                transferDirection = null,
+                linkedPlannedItemId = null
+            ),
+            // 6-7. Transfer group 2: OUTGOING + INCOMING sharing tg-pair-2 and fp-notif-2
+            BackupTransactionRecord(
+                id = "tx-tg2-out",
+                type = TransactionType.TRANSFER,
+                amount = 50_000L,
+                description = "GoPay -> Cash",
+                merchant = "Cash",
+                occurredAt = 1_780_400_000_000L,
+                accountId = "acc-gopay",
+                categoryId = null,
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = "com.gojek.gopay",
+                sourceFingerprint = "fp-notif-2",
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_400_000_000L,
+                updatedAt = 1_780_400_000_000L,
+                transferGroupId = "tg-pair-2",
+                transferDirection = TransferDirection.OUTGOING,
+                linkedPlannedItemId = null
+            ),
+            BackupTransactionRecord(
+                id = "tx-tg2-in",
+                type = TransactionType.TRANSFER,
+                amount = 50_000L,
+                description = "GoPay -> Cash",
+                merchant = "GoPay",
+                occurredAt = 1_780_400_000_000L,
+                accountId = "acc-cash",
+                categoryId = null,
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = "com.gojek.gopay",
+                sourceFingerprint = "fp-notif-2",
+                note = null,
+                reviewStatus = ReviewStatus.VERIFIED,
+                createdAt = 1_780_400_000_001L,
+                updatedAt = 1_780_400_000_001L,
+                transferGroupId = "tg-pair-2",
+                transferDirection = TransferDirection.INCOMING,
+                linkedPlannedItemId = null
+            )
+        ),
+        settings = BackupSettingsRecord(notificationDetectionEnabled = false)
+    )
 }
