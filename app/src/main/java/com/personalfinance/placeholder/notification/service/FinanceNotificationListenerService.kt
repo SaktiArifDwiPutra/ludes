@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.time.Clock
 import javax.inject.Inject
 
 /**
@@ -25,16 +26,38 @@ class FinanceNotificationListenerService : NotificationListenerService() {
     @Inject
     lateinit var notificationProcessor: NotificationProcessor
 
+    @Inject
+    lateinit var listenerStateStore: NotificationListenerStateStore
+
+    @Inject
+    lateinit var clock: Clock
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.d(TAG, "Notification listener connected")
+        val now = if (::clock.isInitialized) clock.millis() else System.currentTimeMillis()
+        if (::listenerStateStore.isInitialized) {
+            listenerStateStore.onConnected(now)
+        }
+        Log.d(TAG, "Stage=LISTENER_CONNECTED")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        Log.d(TAG, "Notification listener disconnected")
+        val now = if (::clock.isInitialized) clock.millis() else System.currentTimeMillis()
+        if (::listenerStateStore.isInitialized) {
+            listenerStateStore.onDisconnected(now)
+            Log.d(TAG, "Stage=LISTENER_DISCONNECTED")
+            NotificationAccessHelper.requestRebindIfNeeded(
+                context = applicationContext,
+                stateStore = listenerStateStore,
+                nowMillis = now,
+                manualRequest = false
+            )
+        } else {
+            Log.d(TAG, "Stage=LISTENER_DISCONNECTED")
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -42,12 +65,27 @@ class FinanceNotificationListenerService : NotificationListenerService() {
         val pkg = statusBarNotification.packageName ?: return
         if (pkg == applicationContext.packageName) return
 
-        val notification = statusBarNotification.notification ?: return
-        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
+        val notification = statusBarNotification.notification
+        if (notification == null) {
+            Log.d(TAG, "Stage=FILTERED_LISTENER pkg=$pkg reason=null_notification")
             return
         }
 
-        val extras = notification.extras ?: return
+        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val keyHash = statusBarNotification.key?.hashCode()?.let { Integer.toHexString(it) } ?: "none"
+
+        if (isOngoing) {
+            Log.d(TAG, "Stage=FILTERED_LISTENER pkg=$pkg keyHash=$keyHash reason=ongoing_event")
+            return
+        }
+
+        val extras = notification.extras
+        if (extras == null) {
+            Log.d(TAG, "Stage=FILTERED_LISTENER pkg=$pkg keyHash=$keyHash reason=null_extras")
+            return
+        }
+
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
@@ -60,16 +98,20 @@ class FinanceNotificationListenerService : NotificationListenerService() {
             ?: text?.takeIf { it.isNotBlank() }
             ?: textLines?.takeIf { it.isNotBlank() }
 
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0 &&
-            effectiveBody.isNullOrBlank()
-        ) {
+        if (isGroupSummary && effectiveBody.isNullOrBlank()) {
+            Log.d(TAG, "Stage=FILTERED_LISTENER pkg=$pkg keyHash=$keyHash reason=empty_group_summary")
             return
         }
 
         if (title.isNullOrBlank() && effectiveBody.isNullOrBlank()) {
-            Log.d(TAG, "Skipped empty notification from pkg=$pkg")
+            Log.d(TAG, "Stage=FILTERED_LISTENER pkg=$pkg keyHash=$keyHash reason=empty_content")
             return
         }
+
+        Log.d(
+            TAG,
+            "Stage=RECEIVED pkg=$pkg keyHash=$keyHash groupSummary=$isGroupSummary hasTitle=${!title.isNullOrBlank()} hasBody=${!effectiveBody.isNullOrBlank()} hasSubText=${!subText.isNullOrBlank()}"
+        )
 
         val input = NotificationInput(
             packageName = pkg,
@@ -85,7 +127,7 @@ class FinanceNotificationListenerService : NotificationListenerService() {
                 notificationProcessor.process(input)
             }.onFailure { throwable ->
                 // Log only non-sensitive metadata (never log title, body, amounts, or account IDs).
-                Log.w(TAG, "Failed processing notification from pkg=$pkg: ${throwable::class.java.simpleName}")
+                Log.w(TAG, "Stage=ERROR pkg=$pkg keyHash=$keyHash error=${throwable::class.java.simpleName}")
             }
         }
     }

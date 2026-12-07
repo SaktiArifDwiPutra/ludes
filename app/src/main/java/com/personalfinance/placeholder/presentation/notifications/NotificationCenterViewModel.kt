@@ -15,6 +15,9 @@ import com.personalfinance.placeholder.domain.repository.CategoryRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
 import com.personalfinance.placeholder.domain.repository.NotificationRepository
 import com.personalfinance.placeholder.notification.NotificationSettingsStore
+import com.personalfinance.placeholder.notification.service.ListenerConnectionSnapshot
+import com.personalfinance.placeholder.notification.service.NotificationListenerStateStore
+import com.personalfinance.placeholder.notification.service.RebindAttemptResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,9 +27,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class ListenerUiStatus {
+    ACCESS_NOT_GRANTED,
+    ACCESS_GRANTED_DISCONNECTED,
+    ACCESS_GRANTED_CONNECTED_DISABLED,
+    ACTIVE_AND_CONNECTED
+}
+
 data class NotificationCenterUiState(
     val isDetectionEnabled: Boolean = false,
     val isPermissionGranted: Boolean = false,
+    val isListenerConnected: Boolean = false,
+    val listenerSnapshot: ListenerConnectionSnapshot = ListenerConnectionSnapshot(),
+    val listenerUiStatus: ListenerUiStatus = ListenerUiStatus.ACCESS_NOT_GRANTED,
     val sources: List<NotificationSourceConfig> = emptyList(),
     val pendingCandidates: List<NotificationReviewCandidate> = emptyList(),
     val activeAccounts: List<Account> = emptyList(),
@@ -42,7 +55,8 @@ class NotificationCenterViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
     private val categoryRuleRepository: CategoryRuleRepository,
-    private val settingsStore: NotificationSettingsStore
+    private val settingsStore: NotificationSettingsStore,
+    private val listenerStateStore: NotificationListenerStateStore
 ) : ViewModel() {
 
     private val permissionGrantedFlow = MutableStateFlow(false)
@@ -57,10 +71,11 @@ class NotificationCenterViewModel @Inject constructor(
     private val configStateFlow = combine(
         settingsStore.isDetectionEnabled,
         permissionGrantedFlow,
+        listenerStateStore.state,
         notificationRepository.observeSources(),
         notificationRepository.observePendingReviewCandidates()
-    ) { enabled, granted, sources, candidates ->
-        ConfigTuple(enabled, granted, sources, candidates)
+    ) { enabled, granted, listenerSnapshot, sources, candidates ->
+        ConfigTuple(enabled, granted, listenerSnapshot, sources, candidates)
     }
 
     val uiState: StateFlow<NotificationCenterUiState> = combine(
@@ -69,9 +84,18 @@ class NotificationCenterViewModel @Inject constructor(
         categoryRepository.observeCategories(type = null, includeArchived = false),
         snackbarFlow
     ) { config, accountRows, categories, snackbar ->
+        val listenerStatus = when {
+            !config.granted -> ListenerUiStatus.ACCESS_NOT_GRANTED
+            !config.listenerSnapshot.isConnected -> ListenerUiStatus.ACCESS_GRANTED_DISCONNECTED
+            !config.enabled -> ListenerUiStatus.ACCESS_GRANTED_CONNECTED_DISABLED
+            else -> ListenerUiStatus.ACTIVE_AND_CONNECTED
+        }
         NotificationCenterUiState(
             isDetectionEnabled = config.enabled,
             isPermissionGranted = config.granted,
+            isListenerConnected = config.listenerSnapshot.isConnected,
+            listenerSnapshot = config.listenerSnapshot,
+            listenerUiStatus = listenerStatus,
             sources = config.sources,
             pendingCandidates = config.candidates,
             activeAccounts = accountRows.map { it.account },
@@ -88,6 +112,35 @@ class NotificationCenterViewModel @Inject constructor(
 
     fun refreshPermissionStatus(granted: Boolean) {
         permissionGrantedFlow.value = granted
+    }
+
+    fun attemptRebind(
+        silent: Boolean = false,
+        action: (NotificationListenerStateStore) -> RebindAttemptResult
+    ) {
+        val result = action(listenerStateStore)
+        if (!silent || result == RebindAttemptResult.REBIND_FAILED) {
+            onRebindAttempted(result)
+        }
+    }
+
+    fun onRebindAttempted(result: RebindAttemptResult) {
+        snackbarFlow.value = when (result) {
+            RebindAttemptResult.PERMISSION_NOT_GRANTED ->
+                "Grant Android Notification Access in system settings first."
+            RebindAttemptResult.ALREADY_CONNECTED ->
+                "Notification listener is already connected."
+            RebindAttemptResult.COOLDOWN_SKIPPED ->
+                "Reconnect requested recently. Please wait a moment or toggle Notification Access in Android Settings."
+            RebindAttemptResult.REBIND_REQUESTED ->
+                "Requested Android to reconnect LUDES notification listener."
+            RebindAttemptResult.REBIND_FAILED ->
+                "Could not request automatic rebind. Please re-enable Notification Access in Android Settings."
+        }
+    }
+
+    fun onSettingsLaunchFailed(fallbackMessage: String) {
+        snackbarFlow.value = fallbackMessage
     }
 
     fun setDetectionEnabled(enabled: Boolean) {
@@ -233,6 +286,7 @@ class NotificationCenterViewModel @Inject constructor(
     private data class ConfigTuple(
         val enabled: Boolean,
         val granted: Boolean,
+        val listenerSnapshot: ListenerConnectionSnapshot,
         val sources: List<NotificationSourceConfig>,
         val candidates: List<NotificationReviewCandidate>
     )

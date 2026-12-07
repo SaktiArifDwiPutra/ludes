@@ -15,12 +15,15 @@ sealed interface DedupCheckResult {
         val transferPairKey: String?
     ) : DedupCheckResult
 
-    data class Duplicate(val reason: String) : DedupCheckResult
+    data class Duplicate(
+        val reason: String,
+        val reasonCode: String
+    ) : DedupCheckResult
 }
 
 /**
  * Multi-signal notification deduplicator using SHA-256 fingerprints, reference numbers,
- * Android notification key tracking, and cross-app internal transfer pair keys.
+ * bounded Android notification-key update windows, and cross-app internal transfer pair keys.
  */
 @Singleton
 class NotificationDeduplicator @Inject constructor(
@@ -48,21 +51,46 @@ class NotificationDeduplicator @Inject constructor(
             transactionDao.countBySourceFingerprint(fingerprint) > 0 ||
             candidateDao.findPendingByFingerprint(fingerprint) != null
         ) {
-            return DedupCheckResult.Duplicate("Matching notification fingerprint already processed.")
+            return DedupCheckResult.Duplicate(
+                reason = "Matching notification fingerprint already processed.",
+                reasonCode = "fingerprint_match"
+            )
         }
 
         val ref = parsed.referenceNumber?.trim()?.takeIf { it.isNotEmpty() }
         if (ref != null && dedupDao.existsByReference(input.packageName, ref, parsed.amount)) {
-            return DedupCheckResult.Duplicate("Duplicate transaction reference number ($ref).")
+            return DedupCheckResult.Duplicate(
+                reason = "Duplicate transaction reference number.",
+                reasonCode = "reference_match"
+            )
         }
 
+        // Only treat androidNotificationKey (sbn.key) as a short-window update/re-delivery guard
+        // when amount (and summary if amountless) also match within NOTIFICATION_KEY_UPDATE_WINDOW_MILLIS.
+        // Apps that reuse fixed notification IDs for distinct amounts or later transactions remain unblocked.
         val key = input.notificationKey?.trim()?.takeIf { it.isNotEmpty() }
         if (key != null && (
-            dedupDao.existsByNotificationKey(key, input.packageName, parsed.amount) ||
-                candidateDao.findPendingByNotificationKey(key) != null
+            dedupDao.existsRecentByNotificationKey(
+                notificationKey = key,
+                sourcePackage = input.packageName,
+                amount = parsed.amount,
+                occurredAt = occurredAt,
+                windowMillis = NOTIFICATION_KEY_UPDATE_WINDOW_MILLIS
+            ) ||
+                candidateDao.findRecentPendingByNotificationKey(
+                    notificationKey = key,
+                    sourcePackage = input.packageName,
+                    amount = parsed.amount,
+                    occurredAt = occurredAt,
+                    windowMillis = NOTIFICATION_KEY_UPDATE_WINDOW_MILLIS,
+                    safeSummary = parsed.safeSummary
+                ) != null
             )
         ) {
-            return DedupCheckResult.Duplicate("Notification update/re-delivery for active notification key.")
+            return DedupCheckResult.Duplicate(
+                reason = "Recent notification update/re-delivery for active notification key and matching amount.",
+                reasonCode = "notification_key_recent_update"
+            )
         }
 
         val transferPairKey = if (sourceAccountId != null && destinationAccountId != null && parsed.amount != null) {
@@ -78,7 +106,10 @@ class NotificationDeduplicator @Inject constructor(
                 maxTimeMillis = occurredAt + TRANSFER_PAIR_WINDOW_MILLIS
             )
             if (existsInWindow) {
-                return DedupCheckResult.Duplicate("Matching internal transfer already recorded from counterparty notification.")
+                return DedupCheckResult.Duplicate(
+                    reason = "Matching internal transfer already recorded from counterparty notification.",
+                    reasonCode = "transfer_pair_match"
+                )
             }
         }
 
@@ -90,6 +121,7 @@ class NotificationDeduplicator @Inject constructor(
 
     companion object {
         const val TRANSFER_PAIR_WINDOW_MILLIS: Long = 5 * 60 * 1000L // 5 minutes
+        const val NOTIFICATION_KEY_UPDATE_WINDOW_MILLIS: Long = 2 * 60 * 1000L // 2 minutes
         private const val BURST_TIME_BUCKET_MILLIS: Long = 60 * 1000L // 1 minute
 
         fun buildFingerprint(

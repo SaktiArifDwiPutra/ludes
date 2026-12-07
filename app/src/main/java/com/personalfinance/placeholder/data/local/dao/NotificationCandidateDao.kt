@@ -38,11 +38,25 @@ interface NotificationCandidateDao {
     @Query(
         """
         SELECT * FROM notification_review_candidates
-        WHERE androidNotificationKey = :notificationKey AND status = 'PENDING_REVIEW'
+        WHERE androidNotificationKey = :notificationKey
+          AND sourcePackage = :sourcePackage
+          AND status = 'PENDING_REVIEW'
+          AND ABS(COALESCE(extractedOccurredAt, notificationPostedAt) - :occurredAt) <= :windowMillis
+          AND (
+              (:amount IS NOT NULL AND amount = :amount)
+              OR (:amount IS NULL AND amount IS NULL AND description = :safeSummary)
+          )
         LIMIT 1
         """
     )
-    suspend fun findPendingByNotificationKey(notificationKey: String): NotificationCandidateEntity?
+    suspend fun findRecentPendingByNotificationKey(
+        notificationKey: String,
+        sourcePackage: String,
+        amount: Long?,
+        occurredAt: Long,
+        windowMillis: Long,
+        safeSummary: String
+    ): NotificationCandidateEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NotificationCandidateEntity)

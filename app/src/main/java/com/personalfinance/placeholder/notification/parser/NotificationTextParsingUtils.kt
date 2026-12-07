@@ -39,7 +39,7 @@ internal object NotificationTextParsingUtils {
     )
 
     private val referenceRegex = Regex(
-        """(?:ref|no\.?\s*ref|id\s*transaksi|trx\s*id|referensi)[:#\s-]*([A-Z0-9-]{4,32})""",
+        """\b(?:ref|no\.?\s*ref|id\s*transaksi|trx\s*id|referensi)[:#\s-]*([A-Z0-9-]{4,32})\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -62,52 +62,101 @@ internal object NotificationTextParsingUtils {
         "BNI" to listOf("bni", "wondr")
     )
 
-    private val failedKeywords = listOf(
-        "gagal", "failed", "ditolak", "declined", "dibatalkan", "cancelled", "canceled",
-        "tidak berhasil", "unsuccessful", "expired", "kadaluarsa", "kedaluwarsa", "timeout"
+    private val explicitFailureRegexes = compileWholeTermRegexes(
+        listOf(
+            "gagal", "failed", "ditolak", "declined", "dibatalkan", "cancelled", "canceled",
+            "tidak berhasil", "belum berhasil", "unsuccessful", "kadaluarsa", "kedaluwarsa"
+        )
     )
 
-    private val pendingKeywords = listOf(
-        "sedang diproses", "menunggu", "pending", "in progress", "processing", "diproses",
-        "awaiting payment", "menunggu pembayaran"
+    private val contextualFailureRegexes = compileWholeTermRegexes(
+        listOf("expired", "timeout")
     )
 
-    private val promoKeywords = listOf(
-        "promo", "diskon", "discount", "voucher", "kupon", "penawaran", "spesial untukmu",
-        "bonus menanti", "gratis ongkir", "reward", "dapatkan cashback", "cashback hingga",
-        "cashback s.d", "cashback up to"
+    private val strictPendingRegexes = compileWholeTermRegexes(
+        listOf("sedang diproses", "menunggu", "in progress", "awaiting payment", "menunggu pembayaran")
+    )
+
+    private val ambiguousPendingRegexes = compileWholeTermRegexes(
+        listOf("pending", "processing", "diproses")
+    )
+
+    private val completedTransactionRegexes = compileWholeTermRegexes(
+        listOf(
+            "berhasil", "sukses", "terkirim", "spent", "paid", "debited", "credited", "charged",
+            "successful", "success", "dana masuk", "transfer masuk", "uang masuk",
+            "telah dikreditkan", "berhasil dikreditkan", "pengembalian dana", "cr [dana masuk]"
+        )
+    )
+
+    private val promoKeywordRegexes = compileWholeTermRegexes(
+        listOf(
+            "promo", "diskon", "discount", "voucher", "kupon", "penawaran", "spesial untukmu",
+            "bonus menanti", "gratis ongkir", "reward", "dapatkan cashback", "cashback hingga",
+            "cashback s.d", "cashback up to"
+        )
     )
 
     private val promoOfferSignalKeywords = listOf(
         "%", "hingga", "s.d", "up to", "klaim", "claim", "penawaran", "spesial untukmu",
-        "bonus menanti", "voucher", "kupon", "promo"
+        "bonus menanti", "kupon", "gratis ongkir", "dapatkan"
     )
 
-    private val settledCreditKeywords = listOf(
-        "masuk", "diterima", "telah dikreditkan", "berhasil dikreditkan", "dikembalikan",
-        "added to", "credited", "received", "refund berhasil", "pengembalian dana berhasil"
+    private val promoOfferWordRegexes = compileWholeTermRegexes(
+        listOf("promo", "voucher")
     )
 
-    private val balanceKeywords = listOf(
-        "saldo anda", "info saldo", "cek saldo", "sisa saldo", "current balance", "balance inquiry",
-        "saldo saat ini", "saldo akhir", "saldo tersedia", "available balance"
+    private val settledCreditRegexes = compileWholeTermRegexes(
+        listOf(
+            "masuk", "diterima", "telah dikreditkan", "berhasil dikreditkan", "dikembalikan",
+            "added to", "credited", "received", "refund berhasil", "pengembalian dana berhasil"
+        )
     )
 
-    private val transactionActionKeywords = listOf(
-        "transfer", "pembayaran", "bayar", "berhasil", "sukses", "spent", "paid", "purchase",
-        "debit", "debited", "charged", "top up", "top-up", "isi saldo", "dana masuk", "uang masuk",
-        "diterima", "terkirim", "received", "refund", "pengembalian dana", "biaya admin", "admin fee"
+    private val balanceRegexes = compileWholeTermRegexes(
+        listOf(
+            "saldo anda", "info saldo", "cek saldo", "sisa saldo", "current balance", "balance inquiry",
+            "saldo saat ini", "saldo akhir", "saldo tersedia", "available balance"
+        )
     )
 
-    private val refundOrCashbackKeywords = listOf(
-        "refund", "pengembalian dana", "dana dikembalikan", "cashback masuk", "cashback diterima",
-        "menerima cashback"
+    private val transactionActionRegexes = compileWholeTermRegexes(
+        listOf(
+            "transfer", "pembayaran", "bayar", "berhasil", "sukses", "spent", "paid", "purchase",
+            "debit", "debited", "charged", "top up", "top-up", "isi saldo", "dana masuk", "uang masuk",
+            "diterima", "terkirim", "received", "refund", "pengembalian dana", "biaya admin", "admin fee"
+        )
     )
 
-    private val adminFeeKeywords = listOf(
-        "biaya admin", "biaya administrasi", "admin fee", "biaya layanan", "service fee",
-        "biaya transfer", "biaya bulanan", "monthly fee"
+    private val refundOrCashbackRegexes = compileWholeTermRegexes(
+        listOf(
+            "refund", "pengembalian dana", "dana dikembalikan", "cashback masuk", "cashback diterima",
+            "menerima cashback"
+        )
     )
+
+    private val adminFeeRegexes = compileWholeTermRegexes(
+        listOf(
+            "biaya admin", "biaya administrasi", "admin fee", "biaya layanan", "service fee",
+            "biaya transfer", "biaya bulanan", "monthly fee"
+        )
+    )
+
+    private val merchantClausePattern = Regex(
+        """\b(?:at|di|kepada|ke|to|merchant|penerima)\s+[a-z0-9][a-z0-9 .,&'_-]{1,40}?(?=\s+(?:sebesar|senilai|seharga|rp\.?|idr|pada|melalui|via|menggunakan|untuk|dengan|telah|sudah|dikreditkan|didebit|debited|credited|ref|berhasil|sukses|successfully|success|\*|\d{4,}|$)|[.,;\n]|$)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun compileWholeTermRegexes(terms: List<String>): List<Regex> =
+        terms.map { term ->
+            val escaped = Regex.escape(term)
+            val prefix = if (term.firstOrNull()?.isLetterOrDigit() == true) """\b""" else ""
+            val suffix = if (term.lastOrNull()?.isLetterOrDigit() == true) """\b""" else ""
+            Regex("""$prefix$escaped$suffix""", RegexOption.IGNORE_CASE)
+        }
+
+    private fun stripMerchantClauses(combinedLower: String): String =
+        combinedLower.replace(merchantClausePattern, " ").replace(Regex("""\s+"""), " ").trim()
 
     fun containsSensitiveAuthContent(combinedLower: String): Boolean =
         sensitiveAuthKeywords.any { keyword ->
@@ -115,29 +164,66 @@ internal object NotificationTextParsingUtils {
         }
 
     fun isRefundOrCashbackCredit(combinedLower: String): Boolean {
-        if (promoOfferSignalKeywords.any { combinedLower.contains(it) }) return false
-        if (refundOrCashbackKeywords.any { combinedLower.contains(it) }) return true
-        return combinedLower.contains("cashback") &&
-            settledCreditKeywords.any { combinedLower.contains(it) }
+        val contextLower = stripMerchantClauses(combinedLower)
+        val hasHardOfferCue = promoOfferSignalKeywords.any { cue ->
+            if (cue == "%") contextLower.contains("%")
+            else Regex("""\b${Regex.escape(cue)}\b""").containsMatchIn(contextLower)
+        } || promoOfferWordRegexes.any { it.containsMatchIn(contextLower) }
+        if (hasHardOfferCue) return false
+
+        if (refundOrCashbackRegexes.any { it.containsMatchIn(combinedLower) }) return true
+        return Regex("""\bcashback\b""").containsMatchIn(combinedLower) &&
+            settledCreditRegexes.any { it.containsMatchIn(combinedLower) }
     }
 
     fun isAdminFeeDebit(combinedLower: String): Boolean =
-        adminFeeKeywords.any { combinedLower.contains(it) }
+        adminFeeRegexes.any { it.containsMatchIn(combinedLower) }
 
     fun classifyNonSuccessOrNull(combinedLower: String): NotificationClassification? {
-        val isPromoText = !isRefundOrCashbackCredit(combinedLower) && (
-            promoKeywords.any { combinedLower.contains(it) } ||
-                (combinedLower.contains("cashback") && !settledCreditKeywords.any { combinedLower.contains(it) })
-            )
-        return when {
-            containsSensitiveAuthContent(combinedLower) -> NotificationClassification.UNKNOWN
-            failedKeywords.any { combinedLower.contains(it) } -> NotificationClassification.FAILED
-            pendingKeywords.any { combinedLower.contains(it) } -> NotificationClassification.PENDING
-            isPromoText -> NotificationClassification.PROMOTION
-            balanceKeywords.any { combinedLower.contains(it) } &&
-                transactionActionKeywords.none { combinedLower.contains(it) } -> NotificationClassification.BALANCE
-            else -> null
+        if (containsSensitiveAuthContent(combinedLower)) {
+            return NotificationClassification.UNKNOWN
         }
+
+        if (explicitFailureRegexes.any { it.containsMatchIn(combinedLower) }) {
+            return NotificationClassification.FAILED
+        }
+
+        val withoutMerchant = stripMerchantClauses(combinedLower)
+        val hasCompletedSuccess = completedTransactionRegexes.any { it.containsMatchIn(combinedLower) }
+
+        if (contextualFailureRegexes.any { it.containsMatchIn(withoutMerchant) } && !hasCompletedSuccess) {
+            return NotificationClassification.FAILED
+        }
+
+        val isPendingStrict = strictPendingRegexes.any { it.containsMatchIn(withoutMerchant) }
+        val isPendingAmbiguous = ambiguousPendingRegexes.any { it.containsMatchIn(withoutMerchant) }
+        if (isPendingStrict || (isPendingAmbiguous && !hasCompletedSuccess)) {
+            return NotificationClassification.PENDING
+        }
+
+        val hasHardOfferCue = promoOfferSignalKeywords.any { cue ->
+            if (cue == "%") withoutMerchant.contains("%")
+            else Regex("""\b${Regex.escape(cue)}\b""").containsMatchIn(withoutMerchant)
+        }
+        val hasPromoTermOutsideMerchant = promoKeywordRegexes.any { it.containsMatchIn(withoutMerchant) }
+        val isUnsettledCashback = Regex("""\bcashback\b""").containsMatchIn(withoutMerchant) &&
+            !settledCreditRegexes.any { it.containsMatchIn(combinedLower) }
+
+        val isPromoText = !isRefundOrCashbackCredit(combinedLower) && (
+            isUnsettledCashback ||
+                (hasPromoTermOutsideMerchant && (!hasCompletedSuccess || hasHardOfferCue))
+            )
+        if (isPromoText) {
+            return NotificationClassification.PROMOTION
+        }
+
+        if (balanceRegexes.any { it.containsMatchIn(combinedLower) } &&
+            transactionActionRegexes.none { it.containsMatchIn(combinedLower) }
+        ) {
+            return NotificationClassification.BALANCE
+        }
+
+        return null
     }
 
     /**

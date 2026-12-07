@@ -34,14 +34,20 @@ interface NotificationDedupDao {
             SELECT 1 FROM notification_dedup_records
             WHERE androidNotificationKey = :notificationKey
               AND sourcePackage = :sourcePackage
-              AND (:amount IS NULL OR amount = :amount)
+              AND ABS(transactionOccurredAt - :occurredAt) <= :windowMillis
+              AND (
+                  (:amount IS NOT NULL AND amount = :amount)
+                  OR (:amount IS NULL AND amount IS NULL)
+              )
         )
         """
     )
-    suspend fun existsByNotificationKey(
+    suspend fun existsRecentByNotificationKey(
         notificationKey: String,
         sourcePackage: String,
-        amount: Long?
+        amount: Long?,
+        occurredAt: Long,
+        windowMillis: Long
     ): Boolean
 
     @Query(

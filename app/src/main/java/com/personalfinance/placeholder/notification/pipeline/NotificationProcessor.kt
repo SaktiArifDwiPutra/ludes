@@ -69,8 +69,12 @@ class NotificationProcessor @Inject constructor(
         input: NotificationInput,
         bypassGlobalToggle: Boolean = false
     ): NotificationProcessOutcome {
+        Log.d(
+            TAG,
+            "Stage=PROCESSOR_START pkg=${input.packageName} hasTitle=${!input.title.isNullOrBlank()} hasBody=${!input.body.isNullOrBlank()} hasSubText=${!input.subText.isNullOrBlank()} bypassGlobal=$bypassGlobalToggle"
+        )
         if (!bypassGlobalToggle && !settingsStore.isEnabledSync()) {
-            Log.d(TAG, "Ignored pkg=${input.packageName}: global detection disabled")
+            Log.d(TAG, "Stage=FILTERED_GLOBAL pkg=${input.packageName} reason=global_detection_disabled")
             return NotificationProcessOutcome.DetectionDisabled
         }
 
@@ -78,7 +82,7 @@ class NotificationProcessor @Inject constructor(
         if (sourceConfig == null || !sourceConfig.isEnabled) {
             Log.d(
                 TAG,
-                "Ignored pkg=${input.packageName}: sourceKnown=${sourceConfig != null}, enabled=${sourceConfig?.isEnabled == true}"
+                "Stage=FILTERED_SOURCE pkg=${input.packageName} sourceKnown=${sourceConfig != null} enabled=${sourceConfig?.isEnabled == true}"
             )
             return NotificationProcessOutcome.SourceNotMonitored
         }
@@ -87,23 +91,25 @@ class NotificationProcessor @Inject constructor(
             .joinToString(" ")
             .lowercase()
         if (NotificationTextParsingUtils.containsSensitiveAuthContent(combinedLower)) {
-            Log.d(TAG, "Ignored pkg=${input.packageName}: sensitive auth/OTP keyword guard")
+            Log.d(TAG, "Stage=FILTERED_AUTH pkg=${input.packageName} reason=sensitive_auth_keyword_guard")
             return NotificationProcessOutcome.IgnoredNonTransaction(NotificationClassification.UNKNOWN)
         }
 
         val parsed = parserRegistry.parse(input)
         Log.d(
             TAG,
-            "Parsed pkg=${input.packageName} parser=${parsed.parserId} class=${parsed.classification} type=${parsed.proposedType} hasAmount=${parsed.amount != null} verified=${parsed.isFormatVerified}"
+            "Stage=PARSED pkg=${input.packageName} parser=${parsed.parserId} class=${parsed.classification} type=${parsed.proposedType} hasAmount=${parsed.amount != null} hasRef=${parsed.referenceNumber != null} verified=${parsed.isFormatVerified}"
         )
 
         when (parsed.classification) {
             NotificationClassification.FAILED,
             NotificationClassification.PENDING,
             NotificationClassification.PROMOTION -> {
+                Log.d(TAG, "Stage=IGNORED_CLASS pkg=${input.packageName} parser=${parsed.parserId} class=${parsed.classification}")
                 return NotificationProcessOutcome.IgnoredNonTransaction(parsed.classification)
             }
             NotificationClassification.BALANCE -> {
+                Log.d(TAG, "Stage=IGNORED_CLASS pkg=${input.packageName} parser=${parsed.parserId} class=BALANCE")
                 return NotificationProcessOutcome.BalanceNotificationIgnored
             }
             NotificationClassification.UNKNOWN,
@@ -142,6 +148,10 @@ class NotificationProcessor @Inject constructor(
             destinationAccountId = destinationAccountId
         )
         if (dedupCheck is DedupCheckResult.Duplicate) {
+            Log.d(
+                TAG,
+                "Stage=DEDUP_SKIPPED pkg=${input.packageName} reasonCode=${dedupCheck.reasonCode} hasAmount=${parsed.amount != null} hasRef=${parsed.referenceNumber != null}"
+            )
             return NotificationProcessOutcome.DuplicateSkipped(dedupCheck.reason)
         }
         val unique = dedupCheck as DedupCheckResult.Unique
@@ -168,6 +178,10 @@ class NotificationProcessor @Inject constructor(
                 )
             }
             if (matchedCrossAppTransfer) {
+                Log.d(
+                    TAG,
+                    "Stage=DEDUP_SKIPPED pkg=${input.packageName} reasonCode=cross_app_transfer_pair hasAmount=true"
+                )
                 return NotificationProcessOutcome.DuplicateSkipped(
                     "Counterparty notification matches an existing internal transfer."
                 )
@@ -232,7 +246,14 @@ class NotificationProcessor @Inject constructor(
                     null
                 }
             }
-            if (transferOutcome != null) return transferOutcome
+            if (transferOutcome != null) {
+                Log.d(
+                    TAG,
+                    "Stage=AUTO_CONFIRMED_TRANSFER pkg=${input.packageName} ownership=${ownershipMatch.confidence}"
+                )
+                return transferOutcome
+            }
+            Log.w(TAG, "Stage=AUTO_CONFIRM_FALLBACK pkg=${input.packageName} type=TRANSFER")
         }
 
         val canAutoCreateSingle = parsed.classification == NotificationClassification.SUCCESSFUL &&
@@ -275,7 +296,14 @@ class NotificationProcessor @Inject constructor(
                     null
                 }
             }
-            if (singleOutcome != null) return singleOutcome
+            if (singleOutcome != null) {
+                Log.d(
+                    TAG,
+                    "Stage=AUTO_CONFIRMED_TX pkg=${input.packageName} type=$parsedType hasSuggestedCategory=${suggestedCategoryId != null}"
+                )
+                return singleOutcome
+            }
+            Log.w(TAG, "Stage=AUTO_CONFIRM_FALLBACK pkg=${input.packageName} type=$parsedType")
         }
 
         val reviewReason = buildReviewReason(
@@ -324,7 +352,7 @@ class NotificationProcessor @Inject constructor(
         )
         Log.d(
             TAG,
-            "Queued review pkg=${input.packageName} class=${parsed.classification} type=${parsed.proposedType} ownership=${ownershipMatch.confidence}"
+            "Stage=PERSISTED_REVIEW pkg=${input.packageName} class=${parsed.classification} type=${parsed.proposedType} ownership=${ownershipMatch.confidence} hasSourceAccount=${sourceAccountId != null}"
         )
         return NotificationProcessOutcome.QueuedForReview(candidateId, reviewReason)
     }

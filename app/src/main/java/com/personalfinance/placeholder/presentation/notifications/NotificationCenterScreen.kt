@@ -82,10 +82,26 @@ fun NotificationCenterScreen(
                 viewModel.refreshPermissionStatus(
                     NotificationAccessHelper.isNotificationAccessGranted(context)
                 )
+                viewModel.attemptRebind(silent = true) { store ->
+                    NotificationAccessHelper.requestRebindIfNeeded(
+                        context = context.applicationContext,
+                        stateStore = store,
+                        nowMillis = System.currentTimeMillis(),
+                        manualRequest = false
+                    )
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         viewModel.refreshPermissionStatus(NotificationAccessHelper.isNotificationAccessGranted(context))
+        viewModel.attemptRebind(silent = true) { store ->
+            NotificationAccessHelper.requestRebindIfNeeded(
+                context = context.applicationContext,
+                stateStore = store,
+                nowMillis = System.currentTimeMillis(),
+                manualRequest = false
+            )
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
@@ -110,10 +126,40 @@ fun NotificationCenterScreen(
         ) {
             item {
                 PermissionOnboardingCard(
+                    listenerStatus = uiState.listenerUiStatus,
                     isPermissionGranted = uiState.isPermissionGranted,
                     isDetectionEnabled = uiState.isDetectionEnabled,
                     onToggleDetection = viewModel::setDetectionEnabled,
-                    onOpenSettings = { NotificationAccessHelper.openNotificationListenerSettings(context) }
+                    onReconnectListener = {
+                        viewModel.attemptRebind(silent = false) { store ->
+                            NotificationAccessHelper.requestRebindIfNeeded(
+                                context = context.applicationContext,
+                                stateStore = store,
+                                nowMillis = System.currentTimeMillis(),
+                                manualRequest = true
+                            )
+                        }
+                    },
+                    onOpenSettings = {
+                        if (!NotificationAccessHelper.openNotificationListenerSettings(context)) {
+                            viewModel.onSettingsLaunchFailed("Notification Listener Settings could not be opened on this device.")
+                        }
+                    }
+                )
+            }
+
+            item {
+                HyperOsReliabilityGuidanceCard(
+                    onOpenAppDetails = {
+                        if (!NotificationAccessHelper.openAppDetailsSettings(context)) {
+                            viewModel.onSettingsLaunchFailed("App Info settings screen is unavailable on this device.")
+                        }
+                    },
+                    onOpenAutostartOrBackground = {
+                        if (!NotificationAccessHelper.openAutostartOrAppSettings(context)) {
+                            viewModel.onSettingsLaunchFailed("Autostart/background settings are unavailable on this device.")
+                        }
+                    }
                 )
             }
 
@@ -220,12 +266,25 @@ fun NotificationCenterScreen(
 
 @Composable
 private fun PermissionOnboardingCard(
+    listenerStatus: ListenerUiStatus,
     isPermissionGranted: Boolean,
     isDetectionEnabled: Boolean,
     onToggleDetection: (Boolean) -> Unit,
+    onReconnectListener: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val semanticColors = FinanceTheme.semanticColors
+    val (statusLabel, statusColor) = when (listenerStatus) {
+        ListenerUiStatus.ACTIVE_AND_CONNECTED ->
+            "Active: Notification Access granted & listener connected" to semanticColors.income
+        ListenerUiStatus.ACCESS_GRANTED_CONNECTED_DISABLED ->
+            "Listener connected, but global detection is turned off" to semanticColors.warning
+        ListenerUiStatus.ACCESS_GRANTED_DISCONNECTED ->
+            "Permission granted, but listener service is disconnected" to semanticColors.expense
+        ListenerUiStatus.ACCESS_NOT_GRANTED ->
+            "Notification Access: Not granted" to semanticColors.warning
+    }
+
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -236,14 +295,32 @@ private fun PermissionOnboardingCard(
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = if (isPermissionGranted) {
-                    "Android Notification Access: Granted"
-                } else {
-                    "Android Notification Access: Not granted"
-                },
+                text = statusLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (isPermissionGranted) semanticColors.income else semanticColors.warning
+                color = statusColor
             )
+
+            if (listenerStatus == ListenerUiStatus.ACCESS_GRANTED_DISCONNECTED) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Android/HyperOS has permission allowlisted for LUDES, but the background listener is not currently bound (often after app updates or background restriction). Tap Reconnect Listener below; if it stays disconnected, enable Autostart/Unrestricted battery or toggle Notification Access off and back on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Button(
+                    onClick = onReconnectListener,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reconnect Listener")
+                }
+            }
+
             Text(
                 text = "LUDES reads notifications strictly on this device to detect transactions from apps you enable below. Full payloads are never logged or transmitted, and LUDES never asks for bank credentials, PINs, or OTPs.",
                 style = MaterialTheme.typography.bodySmall,
@@ -274,6 +351,46 @@ private fun PermissionOnboardingCard(
                         "Grant Notification Access in Android Settings"
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HyperOsReliabilityGuidanceCard(
+    onOpenAppDetails: () -> Unit,
+    onOpenAutostartOrBackground: () -> Unit
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Background Listener Reliability (HyperOS / Android)",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = "On HyperOS / MIUI and strict battery-saving ROMs, background notification listeners can still be suspended by the system after app updates or reboots. To improve reliability:\n• Enable Autostart for LUDES (where available).\n• Allow background activity / set Battery saver to Unrestricted.\n• Toggle Notification Access off and back on if Android fails to rebind.\nThese settings help OS retention, though permanent background execution cannot be guaranteed across all OEM power policies.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAutostartOrBackground,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Autostart / Background", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenAppDetails,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("App Info & Battery", maxLines = 1)
+                }
             }
         }
     }
