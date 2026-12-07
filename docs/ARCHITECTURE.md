@@ -25,5 +25,5 @@ The application follows a clean, offline-first **MVVM + Repository** architectur
 
 - **AGP:** `9.1.0` (built-in Kotlin support; legacy `org.jetbrains.kotlin.android` and `kapt` are intentionally omitted).
 - **DI & Annotation Processing:** Hilt `2.60.1` with KSP (`2.3.14`).
-- **SDK:** `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`.
+- **SDK & Release Config:** `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`, app version `1.0.0`, Light/Dark Material 3 palettes (`Theme.kt` + `values-night/themes.xml`).
 
