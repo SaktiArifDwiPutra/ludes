@@ -9,6 +9,9 @@ import com.personalfinance.placeholder.data.local.entity.NotificationDedupEntity
 @Dao
 interface NotificationDedupDao {
 
+    @Query("SELECT * FROM notification_dedup_records ORDER BY createdAt ASC")
+    suspend fun getAll(): List<NotificationDedupEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM notification_dedup_records WHERE fingerprint = :fingerprint)")
     suspend fun existsByFingerprint(fingerprint: String): Boolean
 
@@ -67,5 +70,11 @@ interface NotificationDedupDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: NotificationDedupEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<NotificationDedupEntity>)
+
+    @Query("DELETE FROM notification_dedup_records")
+    suspend fun deleteAll()
 }
 

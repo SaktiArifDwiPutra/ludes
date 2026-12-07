@@ -17,6 +17,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY occurredAt DESC, createdAt DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions ORDER BY occurredAt ASC, createdAt ASC")
+    suspend fun getAll(): List<TransactionEntity>
+
     @Query(
         """
         SELECT * FROM transactions
@@ -62,6 +65,9 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(transactions: List<TransactionEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(transactions: List<TransactionEntity>)
+
     @Update
     suspend fun update(transaction: TransactionEntity)
 
@@ -79,4 +85,7 @@ interface TransactionDao {
 
     @Query("DELETE FROM transactions WHERE transferGroupId = :transferGroupId")
     suspend fun deleteByTransferGroupId(transferGroupId: String)
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
 }

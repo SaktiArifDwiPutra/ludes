@@ -14,6 +14,9 @@ interface CategoryRuleDao {
     @Query("SELECT * FROM category_rules ORDER BY priority DESC, createdAt ASC")
     fun observeAll(): Flow<List<CategoryRuleEntity>>
 
+    @Query("SELECT * FROM category_rules ORDER BY priority DESC, createdAt ASC")
+    suspend fun getAll(): List<CategoryRuleEntity>
+
     @Query("SELECT * FROM category_rules WHERE isEnabled = 1 ORDER BY priority DESC, createdAt ASC")
     suspend fun getEnabledRules(): List<CategoryRuleEntity>
 
@@ -37,5 +40,8 @@ interface CategoryRuleDao {
 
     @Query("DELETE FROM category_rules WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM category_rules")
+    suspend fun deleteAll()
 }
 

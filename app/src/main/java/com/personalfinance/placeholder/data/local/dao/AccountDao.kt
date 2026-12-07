@@ -48,6 +48,9 @@ interface AccountDao {
     )
     fun observeAccountBalances(includeArchived: Boolean): Flow<List<AccountWithComputedBalanceRow>>
 
+    @Query("SELECT * FROM accounts ORDER BY createdAt ASC")
+    suspend fun getAll(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AccountEntity?
 
@@ -110,6 +113,15 @@ interface AccountDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :accountId")
     suspend fun countTransactionsForAccount(accountId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(accounts: List<AccountEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(accounts: List<AccountEntity>)
+
+    @Query("DELETE FROM accounts")
+    suspend fun deleteAll()
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun deleteById(id: String)

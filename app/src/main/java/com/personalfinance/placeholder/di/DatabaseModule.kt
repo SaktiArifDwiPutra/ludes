@@ -24,6 +24,7 @@ import com.personalfinance.placeholder.data.local.dao.NotificationSourceDao
 import com.personalfinance.placeholder.data.local.dao.PlannedItemDao
 import com.personalfinance.placeholder.data.local.dao.TransactionDao
 import com.personalfinance.placeholder.data.repository.AccountRepositoryImpl
+import com.personalfinance.placeholder.data.repository.BackupRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CalculationSheetRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRepositoryImpl
 import com.personalfinance.placeholder.data.repository.CategoryRuleRepositoryImpl
@@ -31,6 +32,7 @@ import com.personalfinance.placeholder.data.repository.NotificationRepositoryImp
 import com.personalfinance.placeholder.data.repository.PlannerRepositoryImpl
 import com.personalfinance.placeholder.data.repository.TransactionRepositoryImpl
 import com.personalfinance.placeholder.domain.repository.AccountRepository
+import com.personalfinance.placeholder.domain.repository.BackupRepository
 import com.personalfinance.placeholder.domain.repository.CalculationSheetRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRuleRepository
@@ -194,5 +196,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindCalculationSheetRepository(impl: CalculationSheetRepositoryImpl): CalculationSheetRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBackupRepository(impl: BackupRepositoryImpl): BackupRepository
 }
 

@@ -23,6 +23,9 @@ interface NotificationCandidateDao {
     @Query("SELECT COUNT(*) FROM notification_review_candidates WHERE status = 'PENDING_REVIEW'")
     fun observePendingCount(): Flow<Int>
 
+    @Query("SELECT * FROM notification_review_candidates ORDER BY notificationPostedAt ASC, createdAt ASC")
+    suspend fun getAll(): List<NotificationCandidateEntity>
+
     @Query("SELECT * FROM notification_review_candidates WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): NotificationCandidateEntity?
 
@@ -60,6 +63,12 @@ interface NotificationCandidateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NotificationCandidateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<NotificationCandidateEntity>)
+
+    @Query("DELETE FROM notification_review_candidates")
+    suspend fun deleteAll()
 
     @Query(
         """

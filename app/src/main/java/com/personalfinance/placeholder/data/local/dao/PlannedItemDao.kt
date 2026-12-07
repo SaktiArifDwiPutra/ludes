@@ -15,6 +15,9 @@ interface PlannedItemDao {
     @Query("SELECT * FROM planned_items WHERE planId = :planId ORDER BY dueDateMillis ASC, createdAt ASC")
     fun observeByPlan(planId: String): Flow<List<PlannedItemEntity>>
 
+    @Query("SELECT * FROM planned_items ORDER BY createdAt ASC")
+    suspend fun getAll(): List<PlannedItemEntity>
+
     @Query("SELECT * FROM planned_items WHERE planId = :planId ORDER BY dueDateMillis ASC, createdAt ASC")
     suspend fun getByPlan(planId: String): List<PlannedItemEntity>
 
@@ -26,6 +29,9 @@ interface PlannedItemDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(entities: List<PlannedItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<PlannedItemEntity>)
 
     @Update
     suspend fun update(entity: PlannedItemEntity)
@@ -41,5 +47,8 @@ interface PlannedItemDao {
 
     @Query("DELETE FROM planned_items WHERE planId = :planId")
     suspend fun deleteByPlan(planId: String)
+
+    @Query("DELETE FROM planned_items")
+    suspend fun deleteAll()
 }
 

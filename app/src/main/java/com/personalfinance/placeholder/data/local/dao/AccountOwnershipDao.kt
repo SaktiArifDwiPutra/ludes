@@ -29,6 +29,9 @@ interface AccountOwnershipDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AccountOwnershipEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<AccountOwnershipEntity>)
+
     @Update
     suspend fun update(entity: AccountOwnershipEntity)
 
@@ -37,5 +40,8 @@ interface AccountOwnershipDao {
 
     @Query("DELETE FROM account_ownership_identifiers WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM account_ownership_identifiers")
+    suspend fun deleteAll()
 }
 

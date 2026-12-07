@@ -25,6 +25,9 @@ interface CategoryDao {
         includeArchived: Boolean
     ): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories ORDER BY sortOrder ASC, name ASC")
+    suspend fun getAll(): List<CategoryEntity>
+
     @Query("SELECT * FROM categories WHERE isArchived = 0 ORDER BY sortOrder ASC, name ASC")
     suspend fun getActiveCategories(): List<CategoryEntity>
 
@@ -45,5 +48,8 @@ interface CategoryDao {
 
     @Query("UPDATE categories SET isArchived = :archived WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean)
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
 }
 

@@ -29,6 +29,9 @@ interface FinancialPlanDao {
     )
     fun observeScenariosForPlan(parentPlanId: String): Flow<List<FinancialPlanEntity>>
 
+    @Query("SELECT * FROM financial_plans ORDER BY createdAt ASC")
+    suspend fun getAll(): List<FinancialPlanEntity>
+
     @Query("SELECT * FROM financial_plans WHERE isPrimary = 0 AND parentPlanId = :parentPlanId")
     suspend fun getScenariosForPlan(parentPlanId: String): List<FinancialPlanEntity>
 
@@ -40,6 +43,9 @@ interface FinancialPlanDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: FinancialPlanEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<FinancialPlanEntity>)
 
     @Update
     suspend fun update(entity: FinancialPlanEntity)
@@ -71,5 +77,8 @@ interface FinancialPlanDao {
 
     @Query("DELETE FROM financial_plans WHERE isPrimary = 0 AND parentPlanId = :parentPlanId")
     suspend fun deleteScenariosByParentPlanId(parentPlanId: String)
+
+    @Query("DELETE FROM financial_plans")
+    suspend fun deleteAll()
 }
 
