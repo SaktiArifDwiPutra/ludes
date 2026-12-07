@@ -50,6 +50,25 @@ val SurfaceVariantDark = Color(0xFF263034)
 val OnSurfaceVariantDark = Color(0xFFB5C2C7)
 val OutlineDark = Color(0xFF424E54)
 
+// Error & elevated surface container tokens
+val ErrorLight = Color(0xFFB3261E)
+val OnErrorLight = Color(0xFFFFFFFF)
+val ErrorContainerLight = Color(0xFFFDEAEA)
+val OnErrorContainerLight = Color(0xFF5F1412)
+
+val ErrorDark = Color(0xFFF2B8B5)
+val OnErrorDark = Color(0xFF601410)
+val ErrorContainerDark = Color(0xFF631C19)
+val OnErrorContainerDark = Color(0xFFF9DEDC)
+
+val SurfaceContainerLowLight = Color(0xFFF1F5F7)
+val SurfaceContainerLight = Color(0xFFECF1F4)
+val SurfaceContainerHighLight = Color(0xFFE5ECEF)
+
+val SurfaceContainerLowDark = Color(0xFF1B2226)
+val SurfaceContainerDark = Color(0xFF20282C)
+val SurfaceContainerHighDark = Color(0xFF293338)
+
 // Semantic financial colors
 val IncomeGreenLight = Color(0xFF157F4D)
 val IncomeGreenContainerLight = Color(0xFFE3F5EC)
