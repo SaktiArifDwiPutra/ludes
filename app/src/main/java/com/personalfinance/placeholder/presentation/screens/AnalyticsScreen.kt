@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +49,7 @@ import com.personalfinance.placeholder.presentation.analytics.AnalyticsViewModel
 import com.personalfinance.placeholder.presentation.analytics.CashflowBarChartCard
 import com.personalfinance.placeholder.presentation.analytics.CategoryBreakdownList
 import com.personalfinance.placeholder.presentation.analytics.PeriodSummaryMetricsRow
+import com.personalfinance.placeholder.presentation.components.SectionPlaceholderState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,11 +62,30 @@ fun AnalyticsScreen(
 
     if (uiState.isLoading) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "Loading analytics" },
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator()
         }
+        return
+    }
+
+    val hasAnyRecordedActivity = uiState.availableAccounts.isNotEmpty() ||
+        uiState.periodSummary.incomeCount > 0 ||
+        uiState.periodSummary.expenseCount > 0 ||
+        uiState.periodSummary.excludedTransferCount > 0 ||
+        uiState.trendBuckets.any { it.income > 0L || it.expense > 0L }
+
+    if (!hasAnyRecordedActivity) {
+        SectionPlaceholderState(
+            icon = Icons.Outlined.BarChart,
+            title = "No analytics yet",
+            description = "Record income or expenses in your accounts to unlock cashflow trends, category breakdowns, and top merchant summaries.",
+            nextStepHint = "Create an account in Accounts, then add your first transaction",
+            modifier = modifier
+        )
         return
     }
 

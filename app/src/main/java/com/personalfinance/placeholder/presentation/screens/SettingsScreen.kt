@@ -28,6 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,7 +97,8 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
                 colors = CardDefaults.cardColors(
                     containerColor = if (isError) {
                         MaterialTheme.colorScheme.errorContainer
@@ -209,7 +214,7 @@ fun SettingsScreen(
         SettingsSectionHeader(title = "Application Info")
         ListItem(
             headlineContent = { Text("App version") },
-            supportingContent = { Text("${BuildConfig.VERSION_NAME} (M8 Offline Backup & Restore)") }
+            supportingContent = { Text("${BuildConfig.VERSION_NAME} (LUDES Offline-First)") }
         )
         ListItem(
             headlineContent = { Text("Database schema version") },
@@ -247,5 +252,6 @@ private fun SettingsSectionHeader(title: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { heading() }
     )
 }
