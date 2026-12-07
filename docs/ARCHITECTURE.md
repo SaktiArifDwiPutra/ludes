@@ -9,7 +9,7 @@ The application follows a clean, offline-first **MVVM + Repository** architectur
 1. `presentation`: Compose screens, reusable UI components, Material 3 theme, Navigation Compose routes, ViewModels, immutable UI states.
 2. `domain`: Pure Kotlin financial domain models, validation rules, use cases, and balance/planner calculation contracts.
 3. `data`: Room database, entities, DAOs, migrations, mappers, DataStore preferences, and repository implementations (introduced in M1+).
-4. `notification`: Android `NotificationListenerService`, source allowlist, modular local parsers, classification, and deduplication (M3–M4).
+4. `notification`: Android `NotificationListenerService`, `NotificationListenerStateStore`, source allowlist, modular local parsers, classification, and bounded deduplication (M3–M4.1; reliability & HyperOS lifecycle documented in [NOTIFICATION_PIPELINE.md](NOTIFICATION_PIPELINE.md)).
 5. `planner`: Monthly planning calculations, living budget allowances, scenario isolation, and plan-vs-actual reconciliation (M6–M7).
 6. `backup`: Storage Access Framework export/import, JSON schema validation, transactional restore, and CSV export (M8).
 7. `core`: Integer-only IDR formatting (`Long`), `java.time` Indonesian locale formatting, and common result types.
