@@ -7,10 +7,12 @@ import com.personalfinance.placeholder.domain.model.PlannedItem
 import com.personalfinance.placeholder.domain.model.PlannedItemKind
 import com.personalfinance.placeholder.domain.model.PlannedItemStatus
 import com.personalfinance.placeholder.domain.model.PlannedPriority
+import com.personalfinance.placeholder.domain.planner.ScenarioPreset
 import kotlinx.coroutines.flow.Flow
 
 interface PlannerRepository {
     fun observePrimaryPlans(): Flow<List<FinancialPlan>>
+    fun observeScenarios(parentPlanId: String): Flow<List<FinancialPlan>>
     fun observePlan(planId: String): Flow<FinancialPlan?>
     fun observePlannedItems(planId: String): Flow<List<PlannedItem>>
 
@@ -70,5 +72,25 @@ interface PlannerRepository {
     ): AppResult<Unit>
 
     suspend fun deletePlannedItem(itemId: String): AppResult<Unit>
+
+    suspend fun clonePlanAsScenario(
+        sourcePlanId: String,
+        scenarioName: String,
+        preset: ScenarioPreset = ScenarioPreset.BLANK_CLONE,
+        note: String? = null
+    ): AppResult<FinancialPlan>
+
+    suspend fun applyScenarioToPrimaryPlan(scenarioPlanId: String): AppResult<FinancialPlan>
+
+    suspend fun linkTransactionToPlannedItem(
+        plannedItemId: String,
+        transactionId: String,
+        markCompleted: Boolean = true
+    ): AppResult<Unit>
+
+    suspend fun unlinkTransactionFromPlannedItem(
+        plannedItemId: String,
+        revertStatus: Boolean = true
+    ): AppResult<Unit>
 }
 

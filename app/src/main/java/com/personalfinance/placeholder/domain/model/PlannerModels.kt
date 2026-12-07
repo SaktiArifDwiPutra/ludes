@@ -53,6 +53,7 @@ data class FinancialPlan(
     val startingFunds: Long = 0L,
     val status: PlanStatus = PlanStatus.ACTIVE,
     val isPrimary: Boolean = true,
+    val parentPlanId: String? = null,
     val livingBudgetAmount: Long = 0L,
     val emergencyReserveAmount: Long = 0L,
     val rolloverEnabled: Boolean = false,
