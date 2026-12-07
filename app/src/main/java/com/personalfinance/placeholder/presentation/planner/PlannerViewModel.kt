@@ -16,7 +16,11 @@ import com.personalfinance.placeholder.domain.model.PlannedItemStatus
 import com.personalfinance.placeholder.domain.model.PlannedPriority
 import com.personalfinance.placeholder.domain.model.PlannerCalendarEntry
 import com.personalfinance.placeholder.domain.model.PlannerProjectionSummary
+import com.personalfinance.placeholder.domain.planner.PlanReconciliationCalculator
+import com.personalfinance.placeholder.domain.planner.PlanReconciliationSummary
 import com.personalfinance.placeholder.domain.planner.PlannerProjectionCalculator
+import com.personalfinance.placeholder.domain.planner.ScenarioComparison
+import com.personalfinance.placeholder.domain.planner.ScenarioPreset
 import com.personalfinance.placeholder.domain.repository.AccountRepository
 import com.personalfinance.placeholder.domain.repository.CategoryRepository
 import com.personalfinance.placeholder.domain.repository.PlannerRepository
@@ -39,7 +43,9 @@ import javax.inject.Inject
 
 enum class PlannerSectionTab(val label: String) {
     OVERVIEW("Overview"),
-    ITEMS("Planned Items"),
+    ITEMS("Items"),
+    SCENARIOS("Scenarios"),
+    RECONCILE("Reconcile"),
     CALENDAR("Calendar")
 }
 
@@ -60,6 +66,11 @@ data class PlannerUiState(
     val projection: PlannerProjectionSummary = PlannerProjectionSummary(),
     val livingBudget: LivingBudgetSummary = LivingBudgetSummary(),
     val calendarEntries: List<PlannerCalendarEntry> = emptyList(),
+    val scenarios: List<FinancialPlan> = emptyList(),
+    val selectedScenario: FinancialPlan? = null,
+    val scenarioItems: List<PlannerItemUi> = emptyList(),
+    val scenarioComparison: ScenarioComparison? = null,
+    val reconciliation: PlanReconciliationSummary = PlanReconciliationSummary(),
     val currentNetWorthSuggestion: Long = 0L,
     val incomeCategories: List<Category> = emptyList(),
     val expenseCategories: List<Category> = emptyList(),
@@ -76,11 +87,13 @@ class PlannerViewModel @Inject constructor(
     accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     private val projectionCalculator: PlannerProjectionCalculator,
+    private val reconciliationCalculator: PlanReconciliationCalculator,
     private val clock: Clock,
     private val zoneId: ZoneId
 ) : ViewModel() {
 
     private val selectedPlanIdFlow = MutableStateFlow<String?>(null)
+    private val selectedScenarioIdFlow = MutableStateFlow<String?>(null)
     private val selectedSectionFlow = MutableStateFlow(PlannerSectionTab.OVERVIEW)
     private val includeActualCalendarFlow = MutableStateFlow(true)
     private val formErrorFlow = MutableStateFlow<String?>(null)
@@ -88,17 +101,42 @@ class PlannerViewModel @Inject constructor(
 
     private val plansFlow = plannerRepository.observePrimaryPlans()
 
-    private val selectedPlanAndItemsFlow = combine(plansFlow, selectedPlanIdFlow) { plans, requestedId ->
+    private val selectedPlanBundleFlow = combine(plansFlow, selectedPlanIdFlow) { plans, requestedId ->
         val selectedPlan = plans.firstOrNull { it.id == requestedId }
             ?: plans.firstOrNull { it.status == PlanStatus.ACTIVE }
             ?: plans.firstOrNull()
         plans to selectedPlan
     }.flatMapLatest { (plans, selectedPlan) ->
         if (selectedPlan == null) {
-            flowOf(Triple(plans, null, emptyList<PlannedItem>()))
+            flowOf(PlanAndScenarioBundle(plans, null, emptyList(), emptyList(), null, emptyList()))
         } else {
-            plannerRepository.observePlannedItems(selectedPlan.id).combine(flowOf(selectedPlan)) { items, plan ->
-                Triple(plans, plan, items)
+            val primaryItemsFlow = plannerRepository.observePlannedItems(selectedPlan.id)
+            val scenarioItemsFlow = combine(
+                plannerRepository.observeScenarios(selectedPlan.id),
+                selectedScenarioIdFlow
+            ) { scenarios, requestedScenarioId ->
+                val activeScenario = scenarios.firstOrNull { it.id == requestedScenarioId }
+                    ?: scenarios.firstOrNull()
+                scenarios to activeScenario
+            }.flatMapLatest { (scenarios, activeScenario) ->
+                if (activeScenario == null) {
+                    flowOf(Triple(scenarios, null, emptyList<PlannedItem>()))
+                } else {
+                    plannerRepository.observePlannedItems(activeScenario.id).combine(flowOf(scenarios to activeScenario)) { sItems, (list, sc) ->
+                        Triple(list, sc, sItems)
+                    }
+                }
+            }
+
+            combine(primaryItemsFlow, scenarioItemsFlow) { primaryItems, (scenarios, activeScenario, scenarioItems) ->
+                PlanAndScenarioBundle(
+                    plans = plans,
+                    selectedPlan = selectedPlan,
+                    primaryItems = primaryItems,
+                    scenarios = scenarios,
+                    selectedScenario = activeScenario,
+                    scenarioItems = scenarioItems
+                )
             }
         }
     }
@@ -113,21 +151,22 @@ class PlannerViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<PlannerUiState> = combine(
-        selectedPlanAndItemsFlow,
+        selectedPlanBundleFlow,
         transactionRepository.observeAllTransactions(),
         accountRepository.observeAccountBalances(includeArchived = false),
         categoryRepository.observeCategories(includeArchived = true),
         uiControlsFlow
-    ) { (plans, selectedPlan, rawItems), allTransactions, activeAccounts, allCategories, controls ->
+    ) { bundle, allTransactions, activeAccounts, allCategories, controls ->
         val referenceDate = Instant.ofEpochMilli(clock.millis()).atZone(zoneId).toLocalDate()
         val categoriesById = allCategories.associateBy { it.id }
         val activeCategories = allCategories.filter { !it.isArchived }
         val netWorth = activeAccounts.sumOf { it.displayBalance }
+        val selectedPlan = bundle.selectedPlan
 
         if (selectedPlan == null) {
             PlannerUiState(
                 isLoading = false,
-                plans = plans,
+                plans = bundle.plans,
                 selectedPlan = null,
                 selectedSection = controls.section,
                 includeActualOnCalendar = controls.includeActual,
@@ -139,6 +178,7 @@ class PlannerViewModel @Inject constructor(
                 snackbarMessage = controls.snackbar
             )
         } else {
+            val rawItems = bundle.primaryItems
             val projection = projectionCalculator.computeProjection(selectedPlan, rawItems)
             val livingBudget = projectionCalculator.computeLivingBudgetSummary(
                 plan = selectedPlan,
@@ -154,23 +194,26 @@ class PlannerViewModel @Inject constructor(
                 zoneId = zoneId,
                 includeActualTransactions = controls.includeActual
             )
-            val uiItems = rawItems.map { item ->
-                val cat = item.categoryId?.let { categoriesById[it] }
-                val dueDate = Instant.ofEpochMilli(item.dueDateMillis).atZone(zoneId).toLocalDate()
-                val pending = item.status == PlannedItemStatus.EXPECTED ||
-                    item.status == PlannedItemStatus.PLANNED ||
-                    item.status == PlannedItemStatus.UNCERTAIN
-                PlannerItemUi(
-                    item = item,
-                    categoryName = cat?.name,
-                    categoryColorHex = cat?.colorHex,
-                    isOverdue = pending && dueDate.isBefore(referenceDate)
+            val uiItems = rawItems.map { toItemUi(it, categoriesById, referenceDate) }
+            val scenarioUiItems = bundle.scenarioItems.map { toItemUi(it, categoriesById, referenceDate) }
+            val scenarioComparison = bundle.selectedScenario?.let { scenario ->
+                reconciliationCalculator.compareScenario(
+                    baselinePlan = selectedPlan,
+                    baselineItems = rawItems,
+                    scenarioPlan = scenario,
+                    scenarioItems = bundle.scenarioItems
                 )
             }
+            val reconciliation = reconciliationCalculator.computeReconciliation(
+                plan = selectedPlan,
+                plannedItems = rawItems,
+                allTransactions = allTransactions,
+                zoneId = zoneId
+            )
 
             PlannerUiState(
                 isLoading = false,
-                plans = plans,
+                plans = bundle.plans,
                 selectedPlan = selectedPlan,
                 selectedSection = controls.section,
                 includeActualOnCalendar = controls.includeActual,
@@ -178,6 +221,11 @@ class PlannerViewModel @Inject constructor(
                 projection = projection,
                 livingBudget = livingBudget,
                 calendarEntries = calendar,
+                scenarios = bundle.scenarios,
+                selectedScenario = bundle.selectedScenario,
+                scenarioItems = scenarioUiItems,
+                scenarioComparison = scenarioComparison,
+                reconciliation = reconciliation,
                 currentNetWorthSuggestion = netWorth,
                 incomeCategories = activeCategories.filter { it.type == CategoryType.INCOME },
                 expenseCategories = activeCategories.filter { it.type == CategoryType.EXPENSE },
@@ -192,8 +240,30 @@ class PlannerViewModel @Inject constructor(
         initialValue = PlannerUiState()
     )
 
+    private fun toItemUi(
+        item: PlannedItem,
+        categoriesById: Map<String, Category>,
+        referenceDate: java.time.LocalDate
+    ): PlannerItemUi {
+        val cat = item.categoryId?.let { categoriesById[it] }
+        val dueDate = Instant.ofEpochMilli(item.dueDateMillis).atZone(zoneId).toLocalDate()
+        val pending = item.status == PlannedItemStatus.EXPECTED ||
+            item.status == PlannedItemStatus.PLANNED ||
+            item.status == PlannedItemStatus.UNCERTAIN
+        return PlannerItemUi(
+            item = item,
+            categoryName = cat?.name,
+            categoryColorHex = cat?.colorHex,
+            isOverdue = pending && dueDate.isBefore(referenceDate)
+        )
+    }
+
     fun selectPlan(planId: String) {
         selectedPlanIdFlow.value = planId
+    }
+
+    fun selectScenario(scenarioId: String) {
+        selectedScenarioIdFlow.value = scenarioId
     }
 
     fun selectSection(section: PlannerSectionTab) {
@@ -418,6 +488,151 @@ class PlannerViewModel @Inject constructor(
             }
         }
     }
+
+    fun clonePlanAsScenario(
+        sourcePlanId: String,
+        name: String,
+        preset: ScenarioPreset,
+        note: String,
+        onSuccess: () -> Unit
+    ) {
+        if (name.isBlank()) {
+            formErrorFlow.value = "Please enter a scenario name."
+            return
+        }
+        viewModelScope.launch {
+            when (
+                val result = plannerRepository.clonePlanAsScenario(
+                    sourcePlanId = sourcePlanId,
+                    scenarioName = name,
+                    preset = preset,
+                    note = note
+                )
+            ) {
+                is AppResult.Success -> {
+                    formErrorFlow.value = null
+                    selectedScenarioIdFlow.value = result.data.id
+                    selectedSectionFlow.value = PlannerSectionTab.SCENARIOS
+                    snackbarFlow.value = "Scenario \"${result.data.name}\" created."
+                    onSuccess()
+                }
+                is AppResult.Error -> formErrorFlow.value = result.message
+            }
+        }
+    }
+
+    fun saveScenarioAssumptions(
+        scenario: FinancialPlan,
+        name: String,
+        startingFundsRaw: String,
+        livingBudgetRaw: String,
+        emergencyReserveRaw: String,
+        note: String,
+        onSuccess: () -> Unit
+    ) {
+        if (name.isBlank()) {
+            formErrorFlow.value = "Please enter a scenario name."
+            return
+        }
+        val startingFunds = if (startingFundsRaw.isBlank()) 0L else IdrFormatter.parseWholeRupiah(startingFundsRaw)
+        if (startingFunds == null || startingFunds < 0L) {
+            formErrorFlow.value = "Enter valid non-negative starting funds."
+            return
+        }
+        val living = if (livingBudgetRaw.isBlank()) 0L else IdrFormatter.parseWholeRupiah(livingBudgetRaw)
+        if (living == null || living < 0L) {
+            formErrorFlow.value = "Enter valid non-negative living budget."
+            return
+        }
+        val reserve = if (emergencyReserveRaw.isBlank()) 0L else IdrFormatter.parseWholeRupiah(emergencyReserveRaw)
+        if (reserve == null || reserve < 0L) {
+            formErrorFlow.value = "Enter valid non-negative emergency reserve."
+            return
+        }
+
+        viewModelScope.launch {
+            val planResult = plannerRepository.updatePlan(
+                planId = scenario.id,
+                name = name,
+                startDateMillis = scenario.startDateMillis,
+                endDateMillis = scenario.endDateMillis,
+                startingFunds = startingFunds,
+                status = scenario.status,
+                note = note
+            )
+            if (planResult is AppResult.Error) {
+                formErrorFlow.value = planResult.message
+                return@launch
+            }
+            when (
+                val budgetResult = plannerRepository.updateLivingBudgetConfig(
+                    planId = scenario.id,
+                    livingBudgetAmount = living,
+                    emergencyReserveAmount = reserve,
+                    rolloverEnabled = scenario.rolloverEnabled,
+                    rolloverAmount = scenario.rolloverAmount,
+                    livingBudgetCategoryIds = scenario.livingBudgetCategoryIds
+                )
+            ) {
+                is AppResult.Success -> {
+                    formErrorFlow.value = null
+                    snackbarFlow.value = "Scenario assumptions updated."
+                    onSuccess()
+                }
+                is AppResult.Error -> formErrorFlow.value = budgetResult.message
+            }
+        }
+    }
+
+    fun applyScenarioToPrimaryPlan(scenarioId: String) {
+        viewModelScope.launch {
+            when (val result = plannerRepository.applyScenarioToPrimaryPlan(scenarioId)) {
+                is AppResult.Success -> snackbarFlow.value = "Scenario applied to \"${result.data.name}\"."
+                is AppResult.Error -> snackbarFlow.value = result.message
+            }
+        }
+    }
+
+    fun deleteScenario(scenarioId: String) {
+        viewModelScope.launch {
+            when (val result = plannerRepository.deletePlan(scenarioId)) {
+                is AppResult.Success -> {
+                    if (selectedScenarioIdFlow.value == scenarioId) {
+                        selectedScenarioIdFlow.value = null
+                    }
+                    snackbarFlow.value = "Scenario deleted."
+                }
+                is AppResult.Error -> snackbarFlow.value = result.message
+            }
+        }
+    }
+
+    fun linkTransactionToPlannedItem(plannedItemId: String, transactionId: String) {
+        viewModelScope.launch {
+            when (val result = plannerRepository.linkTransactionToPlannedItem(plannedItemId, transactionId)) {
+                is AppResult.Success -> snackbarFlow.value = "Transaction linked and item updated."
+                is AppResult.Error -> snackbarFlow.value = result.message
+            }
+        }
+    }
+
+    fun unlinkTransactionFromPlannedItem(plannedItemId: String) {
+        viewModelScope.launch {
+            when (val result = plannerRepository.unlinkTransactionFromPlannedItem(plannedItemId)) {
+                is AppResult.Success -> snackbarFlow.value = "Transaction unlinked from planned item."
+                is AppResult.Error -> snackbarFlow.value = result.message
+            }
+        }
+    }
+
+    private data class PlanAndScenarioBundle(
+        val plans: List<FinancialPlan>,
+        val selectedPlan: FinancialPlan?,
+        val primaryItems: List<PlannedItem>,
+        val scenarios: List<FinancialPlan>,
+        val selectedScenario: FinancialPlan?,
+        val scenarioItems: List<PlannedItem>
+    )
 
     private data class PlannerUiControls(
         val section: PlannerSectionTab,

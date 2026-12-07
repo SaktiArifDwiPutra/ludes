@@ -78,6 +78,7 @@ import com.personalfinance.placeholder.domain.model.PlannedPriority
 import com.personalfinance.placeholder.domain.model.PlannerCalendarEntry
 import com.personalfinance.placeholder.domain.model.PlannerCalendarEntryType
 import com.personalfinance.placeholder.domain.model.PlannerProjectionSummary
+import com.personalfinance.placeholder.domain.planner.PlannedItemReconciliationRow
 import com.personalfinance.placeholder.domain.sheet.CalculationBlock
 import com.personalfinance.placeholder.domain.sheet.CalculationLine
 import com.personalfinance.placeholder.domain.sheet.CalculationSheet
@@ -85,6 +86,8 @@ import com.personalfinance.placeholder.presentation.components.SectionPlaceholde
 import com.personalfinance.placeholder.presentation.planner.BlockFormDialog
 import com.personalfinance.placeholder.presentation.planner.CalculationSheetViewModel
 import com.personalfinance.placeholder.presentation.planner.CalculationSheetsTabContent
+import com.personalfinance.placeholder.presentation.planner.CloneScenarioDialog
+import com.personalfinance.placeholder.presentation.planner.EditScenarioAssumptionsDialog
 import com.personalfinance.placeholder.presentation.planner.LineTextEditDialog
 import com.personalfinance.placeholder.presentation.planner.LivingBudgetConfigDialog
 import com.personalfinance.placeholder.presentation.planner.PlanFormDialog
@@ -93,6 +96,9 @@ import com.personalfinance.placeholder.presentation.planner.PlannerItemUi
 import com.personalfinance.placeholder.presentation.planner.PlannerSectionTab
 import com.personalfinance.placeholder.presentation.planner.PlannerUiState
 import com.personalfinance.placeholder.presentation.planner.PlannerViewModel
+import com.personalfinance.placeholder.presentation.planner.TransactionLinkPickerDialog
+import com.personalfinance.placeholder.presentation.planner.reconciliationTabItems
+import com.personalfinance.placeholder.presentation.planner.scenariosTabItems
 import com.personalfinance.placeholder.presentation.planner.ScheduleDateDialog
 import com.personalfinance.placeholder.presentation.planner.SheetCalendarEntryRow
 import com.personalfinance.placeholder.presentation.planner.SheetFormDialog
@@ -135,8 +141,16 @@ fun PlannerScreen(
     var editingPlan by remember { mutableStateOf<FinancialPlan?>(null) }
     var showLivingBudgetDialog by remember { mutableStateOf(false) }
     var showItemDialog by remember { mutableStateOf(false) }
+    var targetPlanIdForItemDialog by remember { mutableStateOf<String?>(null) }
     var editingItem by remember { mutableStateOf<PlannedItem?>(null) }
     var pendingDeletePlan by remember { mutableStateOf<FinancialPlan?>(null) }
+
+    // M7 Scenario & Reconciliation dialogs
+    var showCloneScenarioDialog by remember { mutableStateOf(false) }
+    var editingScenarioAssumptions by remember { mutableStateOf<FinancialPlan?>(null) }
+    var pendingApplyScenario by remember { mutableStateOf<FinancialPlan?>(null) }
+    var pendingDeleteScenario by remember { mutableStateOf<FinancialPlan?>(null) }
+    var linkingRowContext by remember { mutableStateOf<PlannedItemReconciliationRow?>(null) }
 
     LaunchedEffect(sheetState.snackbarMessage) {
         val msg = sheetState.snackbarMessage ?: return@LaunchedEffect
@@ -185,15 +199,30 @@ fun PlannerScreen(
                             if (activePlan == null) {
                                 editingPlan = null
                                 showPlanDialog = true
+                            } else if (budgetState.selectedSection == PlannerSectionTab.SCENARIOS) {
+                                val sc = budgetState.selectedScenario
+                                if (sc == null) {
+                                    showCloneScenarioDialog = true
+                                } else {
+                                    editingItem = null
+                                    targetPlanIdForItemDialog = sc.id
+                                    showItemDialog = true
+                                }
                             } else {
                                 editingItem = null
+                                targetPlanIdForItemDialog = activePlan.id
                                 showItemDialog = true
                             }
                         }
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Add,
-                            contentDescription = if (budgetState.selectedPlan == null) "Create monthly plan" else "Add planned item"
+                            contentDescription = when {
+                                budgetState.selectedPlan == null -> "Create monthly plan"
+                                budgetState.selectedSection == PlannerSectionTab.SCENARIOS &&
+                                    budgetState.selectedScenario == null -> "Clone scenario"
+                                else -> "Add planned item"
+                            }
                         )
                     }
                 }
@@ -352,17 +381,45 @@ fun PlannerScreen(
                             },
                             onAddItem = {
                                 editingItem = null
+                                targetPlanIdForItemDialog = activePlan.id
                                 budgetViewModel.clearFormError()
                                 showItemDialog = true
                             },
                             onEditItem = { item ->
                                 editingItem = item
+                                targetPlanIdForItemDialog = activePlan.id
                                 budgetViewModel.clearFormError()
                                 showItemDialog = true
                             },
                             onUpdateItemStatus = budgetViewModel::updatePlannedItemStatus,
                             onDeleteItem = budgetViewModel::deletePlannedItem,
                             onToggleIncludeActual = budgetViewModel::toggleIncludeActualCalendar,
+                            onSelectScenario = budgetViewModel::selectScenario,
+                            onCloneScenario = {
+                                budgetViewModel.clearFormError()
+                                showCloneScenarioDialog = true
+                            },
+                            onEditScenarioAssumptions = { sc ->
+                                budgetViewModel.clearFormError()
+                                editingScenarioAssumptions = sc
+                            },
+                            onRequestApplyScenario = { sc -> pendingApplyScenario = sc },
+                            onRequestDeleteScenario = { sc -> pendingDeleteScenario = sc },
+                            onAddScenarioItem = { sc ->
+                                editingItem = null
+                                targetPlanIdForItemDialog = sc.id
+                                budgetViewModel.clearFormError()
+                                showItemDialog = true
+                            },
+                            onEditScenarioItem = { sc, item ->
+                                editingItem = item
+                                targetPlanIdForItemDialog = sc.id
+                                budgetViewModel.clearFormError()
+                                showItemDialog = true
+                            },
+                            onOpenTransactionPicker = { row -> linkingRowContext = row },
+                            onQuickLinkTransaction = budgetViewModel::linkTransactionToPlannedItem,
+                            onUnlinkTransaction = budgetViewModel::unlinkTransactionFromPlannedItem,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -556,9 +613,15 @@ fun PlannerScreen(
     }
 
     if (showItemDialog && activePlanForDialogs != null) {
+        val itemPlanId = targetPlanIdForItemDialog ?: activePlanForDialogs.id
+        val itemDefaultDate = if (itemPlanId == budgetState.selectedScenario?.id) {
+            budgetState.selectedScenario?.startDateMillis ?: activePlanForDialogs.startDateMillis
+        } else {
+            activePlanForDialogs.startDateMillis
+        }
         PlannedItemFormDialog(
             editingItem = editingItem,
-            defaultDateMillis = activePlanForDialogs.startDateMillis,
+            defaultDateMillis = itemDefaultDate,
             incomeCategories = budgetState.incomeCategories,
             expenseCategories = budgetState.expenseCategories,
             errorMessage = budgetState.formErrorMessage,
@@ -570,7 +633,7 @@ fun PlannerScreen(
             onSave = { kind, name, amountRaw, dueDateMillis, categoryId, sourceOrPayee, priority, status, note ->
                 budgetViewModel.savePlannedItem(
                     editingItemId = editingItem?.id,
-                    planId = activePlanForDialogs.id,
+                    planId = itemPlanId,
                     kind = kind,
                     name = name,
                     amountRaw = amountRaw,
@@ -582,6 +645,104 @@ fun PlannerScreen(
                     note = note,
                     onSuccess = { showItemDialog = false }
                 )
+            }
+        )
+    }
+
+    if (showCloneScenarioDialog && activePlanForDialogs != null) {
+        CloneScenarioDialog(
+            primaryPlan = activePlanForDialogs,
+            errorMessage = budgetState.formErrorMessage,
+            onClearError = budgetViewModel::clearFormError,
+            onDismiss = {
+                budgetViewModel.clearFormError()
+                showCloneScenarioDialog = false
+            },
+            onClone = { name, preset, note ->
+                budgetViewModel.clonePlanAsScenario(
+                    sourcePlanId = activePlanForDialogs.id,
+                    name = name,
+                    preset = preset,
+                    note = note,
+                    onSuccess = { showCloneScenarioDialog = false }
+                )
+            }
+        )
+    }
+
+    if (editingScenarioAssumptions != null) {
+        val targetScenario = editingScenarioAssumptions!!
+        EditScenarioAssumptionsDialog(
+            scenario = targetScenario,
+            errorMessage = budgetState.formErrorMessage,
+            onClearError = budgetViewModel::clearFormError,
+            onDismiss = {
+                budgetViewModel.clearFormError()
+                editingScenarioAssumptions = null
+            },
+            onSave = { name, startingRaw, livingRaw, reserveRaw, note ->
+                budgetViewModel.saveScenarioAssumptions(
+                    scenario = targetScenario,
+                    name = name,
+                    startingFundsRaw = startingRaw,
+                    livingBudgetRaw = livingRaw,
+                    emergencyReserveRaw = reserveRaw,
+                    note = note,
+                    onSuccess = { editingScenarioAssumptions = null }
+                )
+            }
+        )
+    }
+
+    if (pendingApplyScenario != null && activePlanForDialogs != null) {
+        val target = pendingApplyScenario!!
+        AlertDialog(
+            onDismissRequest = { pendingApplyScenario = null },
+            title = { Text("Apply Scenario to Primary Plan?") },
+            text = {
+                Text(
+                    "Replace planned items, starting funds, living budget, and emergency reserve in \"${activePlanForDialogs.name}\" with \"${target.name}\"? Actual transactions will remain untouched, and any existing plan-to-transaction links will be reset."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    budgetViewModel.applyScenarioToPrimaryPlan(target.id)
+                    pendingApplyScenario = null
+                }) { Text("Apply Scenario") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingApplyScenario = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (pendingDeleteScenario != null) {
+        val target = pendingDeleteScenario!!
+        AlertDialog(
+            onDismissRequest = { pendingDeleteScenario = null },
+            title = { Text("Delete Scenario") },
+            text = { Text("Delete isolated scenario \"${target.name}\"? Your primary plan and actual transactions are never affected.") },
+            confirmButton = {
+                Button(onClick = {
+                    budgetViewModel.deleteScenario(target.id)
+                    pendingDeleteScenario = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteScenario = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (linkingRowContext != null) {
+        val row = linkingRowContext!!
+        TransactionLinkPickerDialog(
+            row = row,
+            unlinkedTransactions = budgetState.reconciliation.unlinkedActualTransactions,
+            onDismiss = { linkingRowContext = null },
+            onSelectTransaction = { tx ->
+                budgetViewModel.linkTransactionToPlannedItem(row.plannedItem.id, tx.id)
+                linkingRowContext = null
             }
         )
     }
@@ -700,6 +861,16 @@ private fun PlannerLoadedContent(
     onUpdateItemStatus: (String, PlannedItemStatus) -> Unit,
     onDeleteItem: (String) -> Unit,
     onToggleIncludeActual: (Boolean) -> Unit,
+    onSelectScenario: (String) -> Unit,
+    onCloneScenario: () -> Unit,
+    onEditScenarioAssumptions: (FinancialPlan) -> Unit,
+    onRequestApplyScenario: (FinancialPlan) -> Unit,
+    onRequestDeleteScenario: (FinancialPlan) -> Unit,
+    onAddScenarioItem: (FinancialPlan) -> Unit,
+    onEditScenarioItem: (FinancialPlan, PlannedItem) -> Unit,
+    onOpenTransactionPicker: (PlannedItemReconciliationRow) -> Unit,
+    onQuickLinkTransaction: (plannedItemId: String, transactionId: String) -> Unit,
+    onUnlinkTransaction: (plannedItemId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var planMenuExpanded by remember { mutableStateOf(false) }
@@ -793,23 +964,25 @@ private fun PlannerLoadedContent(
         }
 
         item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                PlannerSectionTab.entries.forEachIndexed { idx, tab ->
-                    SegmentedButton(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlannerSectionTab.entries.forEach { tab ->
+                    FilterChip(
                         selected = uiState.selectedSection == tab,
                         onClick = { onSelectSection(tab) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = idx,
-                            count = PlannerSectionTab.entries.size
-                        )
-                    ) {
-                        Text(
-                            text = tab.label,
-                            maxLines = 1,
-                            softWrap = false,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp)
-                        )
-                    }
+                        label = {
+                            Text(
+                                text = tab.label,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -846,6 +1019,30 @@ private fun PlannerLoadedContent(
                         )
                     }
                 }
+            }
+
+            PlannerSectionTab.SCENARIOS -> {
+                scenariosTabItems(
+                    uiState = uiState,
+                    onSelectScenario = onSelectScenario,
+                    onCloneScenario = onCloneScenario,
+                    onEditAssumptions = onEditScenarioAssumptions,
+                    onRequestApplyScenario = onRequestApplyScenario,
+                    onRequestDeleteScenario = onRequestDeleteScenario,
+                    onAddScenarioItem = onAddScenarioItem,
+                    onEditScenarioItem = onEditScenarioItem,
+                    onUpdateScenarioItemStatus = onUpdateItemStatus,
+                    onDeleteScenarioItem = onDeleteItem
+                )
+            }
+
+            PlannerSectionTab.RECONCILE -> {
+                reconciliationTabItems(
+                    reconciliation = uiState.reconciliation,
+                    onOpenTransactionPicker = onOpenTransactionPicker,
+                    onQuickLinkMatch = onQuickLinkTransaction,
+                    onUnlinkTransaction = onUnlinkTransaction
+                )
             }
 
             PlannerSectionTab.CALENDAR -> {
