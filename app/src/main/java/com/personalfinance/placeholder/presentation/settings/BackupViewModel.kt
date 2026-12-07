@@ -30,6 +30,7 @@ data class BackupUiState(
     val isBusy: Boolean = false,
     val busyLabel: String? = null,
     val pendingPreview: BackupValidationSummary? = null,
+    val recommendedRestoreMode: BackupRestoreMode = BackupRestoreMode.MERGE,
     val selectedRestoreMode: BackupRestoreMode = BackupRestoreMode.MERGE,
     val fullReplaceAcknowledged: Boolean = false,
     val statusMessage: String? = null,
@@ -197,12 +198,16 @@ class BackupViewModel @Inject constructor(
 
             when (result) {
                 is AppResult.Success -> {
+                    val freshLocalSummary = runCatching { backupRepository.buildBackupSummary() }.getOrNull()
+                    val recommended = determineDefaultRestoreMode(freshLocalSummary ?: _uiState.value.localSummary)
                     _uiState.update {
                         it.copy(
+                            localSummary = freshLocalSummary ?: it.localSummary,
                             isBusy = false,
                             busyLabel = null,
                             pendingPreview = result.data,
-                            selectedRestoreMode = BackupRestoreMode.MERGE,
+                            recommendedRestoreMode = recommended,
+                            selectedRestoreMode = recommended,
                             fullReplaceAcknowledged = false
                         )
                     }
@@ -237,6 +242,7 @@ class BackupViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 pendingPreview = null,
+                recommendedRestoreMode = BackupRestoreMode.MERGE,
                 selectedRestoreMode = BackupRestoreMode.MERGE,
                 fullReplaceAcknowledged = false
             )
@@ -292,6 +298,16 @@ class BackupViewModel @Inject constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    private fun determineDefaultRestoreMode(localSummary: BackupValidationSummary?): BackupRestoreMode {
+        // Ignore seeded default categories, rules, and notification sources; only treat
+        // user accounts or recorded transactions as active local financial data.
+        return if (localSummary != null && localSummary.accountCount == 0 && localSummary.transactionCount == 0) {
+            BackupRestoreMode.FULL_REPLACE
+        } else {
+            BackupRestoreMode.MERGE
+        }
     }
 
     private fun formatRestoreSuccess(result: BackupRestoreResult): String = when (result.mode) {

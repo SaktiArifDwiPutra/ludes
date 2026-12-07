@@ -225,6 +225,7 @@ fun SettingsScreen(
     if (pendingPreview != null) {
         BackupRestorePreviewDialog(
             summary = pendingPreview,
+            recommendedMode = backupState.recommendedRestoreMode,
             selectedMode = backupState.selectedRestoreMode,
             fullReplaceAcknowledged = backupState.fullReplaceAcknowledged,
             isBusy = backupState.isBusy,

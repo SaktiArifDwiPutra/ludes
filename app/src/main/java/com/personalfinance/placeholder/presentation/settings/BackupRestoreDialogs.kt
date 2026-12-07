@@ -31,6 +31,7 @@ import com.personalfinance.placeholder.domain.backup.BackupValidationSummary
 @Composable
 fun BackupRestorePreviewDialog(
     summary: BackupValidationSummary,
+    recommendedMode: BackupRestoreMode,
     selectedMode: BackupRestoreMode,
     fullReplaceAcknowledged: Boolean,
     isBusy: Boolean,
@@ -119,19 +120,44 @@ fun BackupRestorePreviewDialog(
 
                 RestoreModeOption(
                     selected = selectedMode == BackupRestoreMode.MERGE,
-                    title = "Safe Merge (Recommended)",
-                    description = "Adds missing accounts, categories, plans, calculation sheets, and non-duplicate transactions while keeping existing local records.",
+                    title = if (recommendedMode == BackupRestoreMode.MERGE) {
+                        "Safe Merge (Recommended)"
+                    } else {
+                        "Safe Merge"
+                    },
+                    description = "Adds missing accounts, categories, plans, calculation sheets, and non-duplicate transactions (including complete transfer pairs and transfer fees) while keeping existing local records.",
                     enabled = !isBusy,
                     onClick = { onSelectMode(BackupRestoreMode.MERGE) }
                 )
 
                 RestoreModeOption(
                     selected = selectedMode == BackupRestoreMode.FULL_REPLACE,
-                    title = "Full Replace (Destructive)",
-                    description = "Deletes all existing local accounts, transactions, plans, sheets, rules, and notification settings, then replaces everything from this backup.",
+                    title = if (recommendedMode == BackupRestoreMode.FULL_REPLACE) {
+                        "Full Replace (Recommended for empty database)"
+                    } else {
+                        "Full Replace (Destructive)"
+                    },
+                    description = "Deletes current local data and restores an exact snapshot of all accounts, transactions, plans, calculation sheets, rules, and notification detection settings from this backup.",
                     enabled = !isBusy,
                     onClick = { onSelectMode(BackupRestoreMode.FULL_REPLACE) }
                 )
+
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Text(
+                        text = if (selectedMode == BackupRestoreMode.FULL_REPLACE) {
+                            "Selected mode: Full Replace — best after clearing app data or setting up a new device so every record and notification preference is restored identically."
+                        } else {
+                            "Selected mode: Safe Merge — preserves existing local records and adds missing entries from the backup without duplicating transactions or creating half-transfers."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
 
                 if (selectedMode == BackupRestoreMode.FULL_REPLACE) {
                     Card(
